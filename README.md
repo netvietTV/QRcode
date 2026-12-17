@@ -35,13 +35,23 @@ Dữ liệu lưu trên Supabase Postgres, trong 2 bảng `koc_settings` và `koc
 
 Sửa ưu đãi / hạn dùng chỉ áp dụng cho mã tạo sau đó. Xóa một trường khỏi form không mất dữ liệu đã thu.
 
-## Đưa lên mạng (để khách quét được)
+## Deploy lên Vercel
 
-QR phải trỏ tới một địa chỉ public. Cách làm:
+Repo đã cấu hình sẵn cho Vercel (`vercel.json` + `api/index.js`): file tĩnh trong `public/` do Vercel phục vụ, còn `/api/*` chạy trong một Serverless Function.
 
-1. Deploy lên bất kỳ dịch vụ chạy Node nào (Render, Railway, Fly.io, VPS…). Dữ liệu nằm trên Supabase nên không cần ổ đĩa riêng.
-2. Đặt biến môi trường: `DATABASE_URL`, `ADMIN_PASSWORD`, `SESSION_SECRET` (chuỗi ngẫu nhiên dài), `PUBLIC_URL=https://ten-mien-cua-ban`.
-3. Bật HTTPS (dịch vụ host thường có sẵn; VPS thì dùng Nginx/Caddy).
-4. Vào `/admin` → **Mã QR** → tải ảnh. Kiểm tra QR trỏ đúng tên miền rồi mới in.
+1. Vào https://vercel.com/new → **Import** repo GitHub này. Framework Preset để **Other**, không cần Build Command.
+2. **Environment Variables** (Production), thêm:
+
+   | Tên | Giá trị |
+   |---|---|
+   | `DATABASE_URL` | Connection string **Transaction pooler** của Supabase (cổng **6543**): `postgresql://postgres.<ref>:<mat-khau>@aws-1-<region>.pooler.supabase.com:6543/postgres` |
+   | `ADMIN_PASSWORD` | Mật khẩu trang admin |
+   | `SESSION_SECRET` | Chuỗi ngẫu nhiên dài (bắt buộc, nếu thiếu admin bị đăng xuất liên tục) |
+   | `PUBLIC_URL` | Tên miền chính thức, VD `https://qrcode-xxx.vercel.app` hoặc tên miền riêng |
+
+3. **Deploy**. Mỗi lần `git push` lên `main`, Vercel tự deploy lại.
+4. Mở `https://<ten-mien>/admin` → **Mã QR** → tải ảnh. Kiểm tra QR trỏ đúng tên miền rồi mới in.
+
+Đổi biến môi trường xong phải **Redeploy** thì mới có hiệu lực.
 
 **Sao lưu:** Supabase có backup tự động (gói trả phí), hoặc tải CSV định kỳ ở tab Danh sách.

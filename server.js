@@ -19,24 +19,33 @@ if (!process.env.ADMIN_PASSWORD) {
   console.warn('[CẢNH BÁO] Chưa đặt ADMIN_PASSWORD, đang dùng mật khẩu mặc định "admin123". Hãy tạo file .env.');
 }
 if (!process.env.SESSION_SECRET) {
-  console.warn('[CẢNH BÁO] Chưa đặt SESSION_SECRET: mỗi lần khởi động lại server, admin sẽ phải đăng nhập lại.');
+  console.warn('[CẢNH BÁO] Chưa đặt SESSION_SECRET: mỗi lần khởi động lại server, admin sẽ phải đăng nhập lại.'
+    + (process.env.VERCEL ? ' Trên Vercel BẮT BUỘC đặt biến này, nếu không admin sẽ bị đăng xuất liên tục.' : ''));
 }
 
 // ---------------------------------------------------------------------------
 // Database (Supabase Postgres)
 // ---------------------------------------------------------------------------
 if (!process.env.DATABASE_URL) {
-  console.error('[LỖI] Thiếu DATABASE_URL trong file .env (connection string Postgres của Supabase).');
-  process.exit(1);
+  console.error('[LỖI] Thiếu DATABASE_URL (connection string Postgres của Supabase).');
 }
+// Trên Vercel (serverless) mỗi instance chỉ giữ 1 kết nối; nên dùng transaction pooler cổng 6543
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
-  max: 5,
-  idleTimeoutMillis: 30000,
+  max: process.env.VERCEL ? 1 : 5,
+  idleTimeoutMillis: process.env.VERCEL ? 5000 : 30000,
+  connectionTimeoutMillis: 10000,
 });
 pool.on('error', (err) => console.error('[DB]', err.message));
 const q = (text, params) => pool.query(text, params);
+
+// Tạo bảng 1 lần cho mỗi instance (lần request đầu tiên), lỗi thì lần sau thử lại
+let dbReady = null;
+function ensureDb() {
+  if (!dbReady) dbReady = initDb().catch((err) => { dbReady = null; throw err; });
+  return dbReady;
+}
 
 async function initDb() {
   await q(`
@@ -236,6 +245,7 @@ const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.use('/api', h(async (req, res, next) => { await ensureDb(); next(); }));
 
 // ----- Public -----
 app.get('/api/form', h(async (req, res) => {
@@ -473,15 +483,20 @@ app.get('/api/admin/qr.png', requireAdmin, h(async (req, res) => {
 
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 
-initDb()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log('Đã kết nối Supabase.');
-      console.log(`Form khách:  http://localhost:${PORT}/`);
-      console.log(`Trang admin: http://localhost:${PORT}/admin`);
+module.exports = app;
+
+// Chạy trực tiếp (npm start / npm run dev). Trên Vercel file này được import bởi api/index.js.
+if (require.main === module) {
+  ensureDb()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log('Đã kết nối Supabase.');
+        console.log(`Form khách:  http://localhost:${PORT}/`);
+        console.log(`Trang admin: http://localhost:${PORT}/admin`);
+      });
+    })
+    .catch((err) => {
+      console.error('[LỖI] Không kết nối được Supabase:', err.message);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error('[LỖI] Không kết nối được Supabase:', err.message);
-    process.exit(1);
-  });
+}
