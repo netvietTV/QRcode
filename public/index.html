@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Đăng ký nhận mã giảm giá</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
@@ -166,6 +166,7 @@ async function init() {
 function showSuccess(out) {
   $('form-view').hidden = true;
   $('success-view').hidden = false;
+  document.body.classList.add('done');
   $('code').textContent = out.code;
   $('success-discount').textContent = out.discount;
   $('expires').textContent = out.expiresAt

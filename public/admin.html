@@ -2,7 +2,8 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
 <meta name="robots" content="noindex">
 <title>Quản lý mã giảm giá KOC</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -29,11 +30,11 @@
 <div id="app-view" hidden>
   <header class="site-header"><div class="inner">
     <span class="brand"><img src="/brand/vhub-logo.png" alt="V-HUB" width="107" height="40"></span>
-    <nav>
-      <button data-tab="check" class="active">Kiểm tra mã</button>
-      <button data-tab="list">Danh sách</button>
-      <button data-tab="settings">Sửa form</button>
-      <button data-tab="qr">Mã QR</button>
+    <nav class="tabs">
+      <button data-tab="check" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m8 12 3 3 5-6"/></svg><span>Kiểm tra mã</span></button>
+      <button data-tab="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Danh sách</span></button>
+      <button data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Sửa form</span></button>
+      <button data-tab="qr"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg><span>Mã QR</span></button>
     </nav>
     <div class="header-actions"><button class="btn small secondary" id="logout">Đăng xuất</button></div>
   </div></header>
@@ -43,10 +44,11 @@
     <section data-panel="check">
       <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Kiểm tra mã giảm giá</h1></div>
       <div class="card">
-        <form id="check-form" class="row">
-          <input type="search" id="q" placeholder="Nhập mã giảm giá hoặc số điện thoại" autocomplete="off">
-          <button class="btn small" style="min-height:48px">Kiểm tra</button>
+        <form id="check-form" class="check-form">
+          <input type="search" id="q" placeholder="Mã giảm giá hoặc SĐT" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Mã giảm giá hoặc số điện thoại">
+          <button class="btn">Kiểm tra</button>
         </form>
+        <p class="hint muted">Gõ mã (không cần dấu gạch, hoa thường đều được) hoặc số điện thoại khách.</p>
         <div id="check-results"></div>
       </div>
     </section>
@@ -56,17 +58,18 @@
       <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Danh sách KOC đăng ký</h1></div>
       <div class="stats" id="stats"></div>
       <div class="card">
-        <div class="row" style="margin-bottom:.75rem">
-          <input type="search" id="filter" placeholder="Lọc theo tên, SĐT, mã, kênh…">
-          <select id="status-filter" style="flex:none;width:auto">
+        <div class="list-tools">
+          <input type="search" id="filter" placeholder="Lọc theo tên, SĐT, mã, kênh…" enterkeyhint="search">
+          <select id="status-filter">
             <option value="">Tất cả</option>
             <option value="valid">Còn hiệu lực</option>
             <option value="used">Đã dùng</option>
             <option value="expired">Hết hạn</option>
           </select>
-          <a class="btn small secondary" href="/api/admin/export.csv">Tải Excel (CSV)</a>
+          <a class="btn small secondary" href="/api/admin/export.csv">Tải Excel</a>
         </div>
         <div class="table-wrap"><table id="table"></table></div>
+        <div class="cards" id="cards"></div>
       </div>
     </section>
 
@@ -100,9 +103,9 @@
         <button class="btn small secondary" id="add-field">+ Thêm trường</button>
       </div>
 
-      <div class="row sticky-save">
-        <button class="btn small" id="save">Lưu thay đổi</button>
-        <a class="btn small secondary" href="/" target="_blank">Xem form</a>
+      <div class="sticky-save">
+        <button class="btn" id="save">Lưu thay đổi</button>
+        <a class="btn secondary" href="/" target="_blank">Xem form</a>
       </div>
     </section>
 
@@ -112,7 +115,7 @@
       <div class="card qr-box">
         <img id="qr-img" alt="Mã QR">
         <p><a id="qr-link" target="_blank"></a></p>
-        <a class="btn small" href="/api/admin/qr.png?download=1">Tải ảnh QR (PNG)</a>
+        <a class="btn qr-dl" href="/api/admin/qr.png?download=1">Tải ảnh QR (PNG)</a>
         <p class="muted" style="margin-top:1rem">QR trỏ tới địa chỉ trong biến <code>PUBLIC_URL</code>. Nếu chưa đặt, QR dùng địa chỉ bạn đang mở trang này,
           nên hãy đặt <code>PUBLIC_URL</code> là tên miền thật trước khi in.</p>
       </div>
@@ -143,9 +146,17 @@ function el(tag, attrs = {}, children = []) {
 }
 
 function toast(msg) {
-  const t = el('div', { class: 'toast', text: msg });
+  document.querySelectorAll('.toast').forEach((t) => t.remove());
+  const t = el('div', { class: 'toast', text: msg, role: 'status' });
   document.body.append(t);
   setTimeout(() => t.remove(), 2500);
+}
+
+// Dữ liệu khách theo đúng thứ tự trường trong form (jsonb của Postgres tự sắp xếp lại khóa)
+function orderedEntries(data) {
+  const keys = fieldsCache.map((f) => f.key).filter((k) => k in data);
+  for (const k of Object.keys(data)) if (!keys.includes(k)) keys.push(k);
+  return keys.map((k) => [k, data[k]]);
 }
 
 async function api(url, opts = {}) {
@@ -181,7 +192,8 @@ function openTab(tab) {
   if (tab === 'list') loadList();
   if (tab === 'settings') loadSettings();
   if (tab === 'qr') loadQr();
-  if (tab === 'check') $('q').focus();
+  if (tab === 'check' && matchMedia('(min-width: 761px)').matches) $('q').focus();
+  window.scrollTo(0, 0);
 }
 
 async function loadFieldsCache() {
@@ -215,24 +227,24 @@ function renderResult(r) {
     add('Hết hạn', r.expiresAt ? fmt(r.expiresAt) : 'Không hết hạn');
     if (r.usedAt) add('Đã dùng lúc', fmt(r.usedAt));
     if (r.usedNote) add('Ghi chú', r.usedNote);
-    for (const [k, v] of Object.entries(r.data)) add(labelOf(k), showVal(v));
+    for (const [k, v] of orderedEntries(r.data)) add(labelOf(k), showVal(v));
 
-    const actions = el('div', { class: 'row' });
+    const actions = el('div', { class: 'result-actions' });
     if (r.status === 'valid') {
-      const note = el('input', { type: 'text', placeholder: 'Ghi chú (số hóa đơn, nhân viên…)' });
-      actions.append(note, el('button', { class: 'btn small', text: 'Xác nhận đã dùng', onclick: async () => {
+      const note = el('input', { type: 'text', placeholder: 'Ghi chú: số hóa đơn, nhân viên…', enterkeyhint: 'done' });
+      actions.append(note, el('button', { class: 'btn', text: 'Xác nhận đã dùng', onclick: async () => {
         try { const out = await api('/api/admin/redeem', { method: 'POST', body: { code: r.code, note: note.value } });
           toast('Đã đánh dấu mã đã dùng'); draw(out.result); } catch (ex) { alert(ex.message); }
       } }));
     } else if (r.status === 'used') {
-      actions.append(el('button', { class: 'btn small secondary', text: 'Hoàn tác (chưa dùng)', onclick: async () => {
+      actions.append(el('button', { class: 'btn secondary', text: 'Hoàn tác (chưa dùng)', onclick: async () => {
         if (!confirm('Đánh dấu mã này là CHƯA dùng?')) return;
         try { const out = await api('/api/admin/unredeem', { method: 'POST', body: { code: r.code } }); draw(out.result); }
         catch (ex) { alert(ex.message); }
       } }));
     }
     card.replaceChildren(
-      el('div', { class: 'row' }, [el('span', { class: 'big', text: r.code }), el('span', { class: 'status ' + r.status, text: STATUS[r.status] })]),
+      el('div', { class: 'result-head' }, [el('span', { class: 'big', text: r.code }), el('span', { class: 'status ' + r.status, text: STATUS[r.status] })]),
       dl, actions,
     );
   };
@@ -282,6 +294,32 @@ function drawTable() {
     } })),
   ]));
   $('table').replaceChildren(el('thead', {}, head), el('tbody', {}, body.length ? body : el('tr', {}, el('td', { colspan: cols.length + 4, class: 'muted', text: 'Chưa có dữ liệu' }))));
+
+  // Dạng thẻ cho điện thoại
+  const nameKey = (listData.fields.find((f) => f.key === 'full_name') || listData.fields.find((f) => f.type === 'text') || {}).key;
+  const phoneKey = (listData.fields.find((f) => f.type === 'tel') || {}).key;
+  const extra = listData.fields.filter((f) => !['checkbox', 'url', 'textarea'].includes(f.type) && f.key !== nameKey && f.key !== phoneKey).slice(0, 3);
+  const cards = rows.map((r) => {
+    const v = (k) => (k ? r.data[k] : '');
+    const urlField = listData.fields.find((f) => f.type === 'url' && r.data[f.key]);
+    const meta = extra.map((f) => r.data[f.key]).filter(Boolean).join(' · ');
+    return el('article', { class: 'kcard' }, [
+      el('div', { class: 'kcard-head' }, [el('b', { class: 'kcard-code', text: r.code }), el('span', { class: 'status ' + r.status, text: STATUS[r.status] })]),
+      el('div', { class: 'kcard-name', text: v(nameKey) || '—' }),
+      phoneKey && v(phoneKey) ? el('a', { class: 'kcard-phone', href: 'tel:' + v(phoneKey), text: v(phoneKey) }) : null,
+      meta ? el('div', { class: 'kcard-meta', text: meta }) : null,
+      el('div', { class: 'kcard-date', text: 'Đăng ký ' + fmt(r.createdAt) }),
+      el('div', { class: 'kcard-actions' }, [
+        el('button', { class: 'btn small', text: 'Chi tiết', onclick: () => { openTab('check'); $('q').value = r.code; $('check-form').requestSubmit(); } }),
+        urlField ? el('a', { class: 'btn small secondary', href: /^https?:\/\//i.test(r.data[urlField.key]) ? r.data[urlField.key] : 'https://' + r.data[urlField.key], target: '_blank', rel: 'noopener noreferrer', text: 'Mở kênh' }) : null,
+        el('button', { class: 'btn small danger', text: 'Xóa', onclick: async () => {
+          if (!confirm(`Xóa đăng ký ${r.code}? Không khôi phục được.`)) return;
+          await api('/api/admin/submissions/' + r.id, { method: 'DELETE' }); loadList();
+        } }),
+      ]),
+    ]);
+  });
+  $('cards').replaceChildren(...(cards.length ? cards : [el('p', { class: 'muted center', text: 'Chưa có dữ liệu' })]));
 }
 
 // ---------- Settings ----------
@@ -314,18 +352,23 @@ function drawFields(uniqueSelected) {
       fieldTypes.map((t) => el('option', { value: t, text: TYPE_LABEL[t] || t })));
     typeSel.value = f.type;
     const row = el('div', { class: 'field-row' }, [
-      el('div', { class: 'row' }, [
-        el('input', { type: 'text', value: f.label, placeholder: 'Tên trường (VD: Link TikTok)', oninput: (e) => { f.label = e.target.value; } }),
-        typeSel,
-        el('label', { class: 'inline' }, [el('input', { type: 'checkbox', checked: f.required, onchange: (e) => { f.required = e.target.checked; } }), 'Bắt buộc']),
-        el('button', { class: 'btn small secondary', text: '↑', title: 'Lên', disabled: i === 0, onclick: () => move(i, -1) }),
-        el('button', { class: 'btn small secondary', text: '↓', title: 'Xuống', disabled: i === editFields.length - 1, onclick: () => move(i, 1) }),
-        el('button', { class: 'btn small danger', text: 'Xóa', onclick: () => {
-          if (confirm(`Xóa trường "${f.label}" khỏi form?`)) { editFields.splice(i, 1); drawFields(); }
-        } }),
+      el('div', { class: 'fr-top' }, [
+        el('div', { class: 'fr-main' }, [
+          el('input', { type: 'text', value: f.label, placeholder: 'Tên trường (VD: Link TikTok)', 'aria-label': 'Tên trường', oninput: (e) => { f.label = e.target.value; } }),
+          typeSel,
+        ]),
+        el('div', { class: 'fr-ctrl' }, [
+          el('label', { class: 'inline' }, [el('input', { type: 'checkbox', checked: f.required, onchange: (e) => { f.required = e.target.checked; } }), 'Bắt buộc']),
+          el('span', { class: 'fr-spacer' }),
+          el('button', { class: 'btn small secondary icon', text: '↑', title: 'Lên', 'aria-label': 'Chuyển lên', disabled: i === 0, onclick: () => move(i, -1) }),
+          el('button', { class: 'btn small secondary icon', text: '↓', title: 'Xuống', 'aria-label': 'Chuyển xuống', disabled: i === editFields.length - 1, onclick: () => move(i, 1) }),
+          el('button', { class: 'btn small danger', text: 'Xóa', onclick: () => {
+            if (confirm(`Xóa trường "${f.label}" khỏi form?`)) { editFields.splice(i, 1); drawFields(); }
+          } }),
+        ]),
       ]),
       f.type !== 'checkbox' && f.type !== 'select'
-        ? el('input', { type: 'text', value: f.placeholder || '', placeholder: 'Gợi ý trong ô (không bắt buộc)', style: 'margin-top:.5rem',
+        ? el('input', { type: 'text', value: f.placeholder || '', placeholder: 'Chữ gợi ý trong ô (không bắt buộc)', 'aria-label': 'Chữ gợi ý',
             oninput: (e) => { f.placeholder = e.target.value; } })
         : null,
       f.type === 'select'
@@ -345,7 +388,13 @@ function move(i, d) {
   drawFields();
 }
 
-$('add-field').onclick = () => { editFields.push({ key: '', label: '', type: 'text', required: false }); drawFields(); };
+$('add-field').onclick = () => {
+  editFields.push({ key: '', label: '', type: 'text', required: false });
+  drawFields();
+  const last = $('fields').lastElementChild;
+  last.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  last.querySelector('input').focus({ preventScroll: true });
+};
 
 $('save').onclick = async () => {
   const body = {
