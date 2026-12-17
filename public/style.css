@@ -217,6 +217,23 @@ fieldset.choices legend small { font-weight: 400; color: var(--on-surface-muted)
 .result-actions { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 .result-actions .btn { width: auto; }
 .result-actions > .btn:only-child { grid-column: 1 / -1; justify-self: start; }
+.pct-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 4px; padding: 14px 18px; border-radius: var(--radius); background: var(--secondary); color: #fff; }
+.pct-banner .pct-label { font-size: .8125rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--on-secondary-muted); }
+.pct-banner .pct-value { font-size: 2.25rem; font-weight: 800; line-height: 1; color: #fff; }
+.pct-banner.valid { background: linear-gradient(135deg, var(--primary-strong), var(--primary)); }
+.pct-banner.valid .pct-label { color: #ffe2d6; }
+.pct-banner.used, .pct-banner.expired { background: var(--surface-alt); color: var(--on-surface-muted); }
+.pct-banner.used .pct-value, .pct-banner.expired .pct-value { color: var(--on-surface-muted); text-decoration: line-through; font-size: 1.75rem; }
+.calc { display: grid; grid-template-columns: minmax(0, 220px) 1fr; gap: 10px 16px; align-items: center; margin-top: 10px; padding: 12px; border: 1.5px dashed var(--primary-container-strong); border-radius: var(--radius); background: #fffaf8; }
+.calc-out { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .9375rem; color: var(--on-surface-muted); }
+.calc-off { color: var(--primary-strong); font-size: 1.05rem; }
+.calc-pay { color: var(--on-surface); font-size: 1.25rem; }
+.input-suffix { position: relative; }
+.input-suffix input { padding-right: 36px; }
+.input-suffix span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--on-surface-muted); font-weight: 700; pointer-events: none; }
+.pct-chip { display: inline-block; padding: 2px 9px; border-radius: var(--radius-pill); background: var(--primary-container); color: var(--primary-deep); font-size: .8125rem; font-weight: 800; white-space: nowrap; }
+.kcard-grow { flex: 1; }
+
 .kv { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; gap: 6px 20px; margin: 16px 0; font-size: .9375rem; }
 .kv dt { color: var(--on-surface-muted); }
 .kv dd { margin: 0; word-break: break-word; font-weight: 600; }
@@ -251,7 +268,7 @@ td.mono { font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
 .cards { display: none; }
 .kcard { border: 1px solid var(--outline); border-radius: var(--radius); padding: 14px; background: var(--surface); }
 .kcard + .kcard { margin-top: 10px; }
-.kcard-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kcard-head { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
 .kcard-code { font-weight: 800; letter-spacing: .03em; white-space: nowrap; }
 .kcard-meta { word-break: break-word; }
 .kcard-name { font-weight: 700; margin-top: 8px; }
@@ -351,6 +368,9 @@ label.inline input { width: 20px; height: 20px; accent-color: var(--primary-stro
   .kv dt { font-size: .8125rem; }
   .kv dd { margin-bottom: 10px; }
   .result-actions { grid-template-columns: 1fr; }
+  .pct-banner .pct-value { font-size: 2rem; }
+  .calc { grid-template-columns: 1fr; }
+  .calc .input-suffix input { min-height: 52px; font-size: 1.125rem; font-weight: 700; }
   .result-actions .btn { width: 100%; min-height: 52px; font-size: 1rem; }
   .result-actions > .btn:only-child { justify-self: stretch; }
 

@@ -59,6 +59,7 @@ async function initDb() {
       unique_value text,
       data         jsonb NOT NULL,
       discount     text NOT NULL,
+      discount_percent numeric(5,2),
       created_at   timestamptz NOT NULL DEFAULT now(),
       expires_at   timestamptz,
       used_at      timestamptz,
@@ -69,6 +70,11 @@ async function initDb() {
     CREATE INDEX IF NOT EXISTS koc_submissions_code_nodash ON koc_submissions ((replace(code, '-', '')));
     -- Bật RLS, không tạo policy: API public của Supabase (anon key) không đọc/ghi được 2 bảng này.
     -- Server kết nối bằng user postgres nên không bị ảnh hưởng.
+    -- % giảm được chụp lại tại thời điểm tạo mã: đổi % về sau không ảnh hưởng mã cũ
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS discount_percent numeric(5,2);
+    UPDATE koc_submissions
+       SET discount_percent = replace(substring(discount from '([0-9]+([.,][0-9]+)?)[[:space:]]*%'), ',', '.')::numeric
+     WHERE discount_percent IS NULL AND discount ~ '[0-9]+([.,][0-9]+)?[[:space:]]*%';
     ALTER TABLE koc_settings ENABLE ROW LEVEL SECURITY;
     ALTER TABLE koc_submissions ENABLE ROW LEVEL SECURITY;
   `);
@@ -84,6 +90,7 @@ const DEFAULT_SETTINGS = {
   discount: {
     prefix: 'VHUB',
     codeLength: 6,
+    percent: 10,
     label: 'Giảm 10%',
     validDays: 7,
     uniqueField: 'phone',
@@ -114,8 +121,16 @@ async function getSettings() {
   const { rows } = await q('SELECT key, value FROM koc_settings');
   const s = structuredClone(DEFAULT_SETTINGS);
   for (const r of rows) if (r.value != null) s[r.key] = r.value;
+  // Cấu hình cũ chưa có % riêng: lấy từ nội dung ưu đãi (VD "Giảm 10%")
+  if (!(Number(s.discount.percent) > 0)) s.discount.percent = parsePercent(s.discount.label);
   return s;
 }
+
+function parsePercent(text) {
+  const m = String(text || '').match(/(\d+(?:[.,]\d+)?)\s*%/);
+  return m ? Number(m[1].replace(',', '.')) : null;
+}
+const fmtPercent = (p) => Number(p).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
 async function saveSettings(s) {
   for (const key of ['campaign', 'discount', 'fields']) {
@@ -168,6 +183,7 @@ function rowToJson(row) {
     code: row.code,
     data: row.data || {},
     discount: row.discount,
+    discountPercent: row.discount_percent != null ? Number(row.discount_percent) : null,
     createdAt: iso(row.created_at),
     expiresAt: iso(row.expires_at),
     usedAt: iso(row.used_at),
@@ -252,7 +268,7 @@ app.use('/api', h(async (req, res, next) => { await ensureDb(); next(); }));
 // ----- Public -----
 app.get('/api/form', h(async (req, res) => {
   const s = await getSettings();
-  res.json({ campaign: s.campaign, fields: s.fields, discountLabel: s.discount.label });
+  res.json({ campaign: s.campaign, fields: s.fields, discountLabel: s.discount.label, discountPercent: s.discount.percent });
 }));
 
 app.post('/api/submit', h(async (req, res) => {
@@ -321,10 +337,10 @@ app.post('/api/submit', h(async (req, res) => {
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = randomCode(s.discount.prefix, s.discount.codeLength);
     try {
-      await q(`INSERT INTO koc_submissions (code, unique_value, data, discount, created_at, expires_at, ip)
-               VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [code, uniqueValue, JSON.stringify(data), s.discount.label, now.toISOString(), expiresAt, req.ip]);
-      return res.json({ code, discount: s.discount.label, expiresAt, message: s.campaign.successMessage });
+      await q(`INSERT INTO koc_submissions (code, unique_value, data, discount, discount_percent, created_at, expires_at, ip)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [code, uniqueValue, JSON.stringify(data), s.discount.label, s.discount.percent, now.toISOString(), expiresAt, req.ip]);
+      return res.json({ code, discount: s.discount.label, discountPercent: s.discount.percent, expiresAt, message: s.campaign.successMessage });
     } catch (err) {
       if (err.code !== '23505') throw err;
       if (String(err.constraint).includes('unique_value')) return duplicate();
@@ -414,11 +430,11 @@ app.get('/api/admin/export.csv', requireAdmin, h(async (req, res) => {
   };
   const STATUS = { valid: 'Còn hiệu lực', used: 'Đã dùng', expired: 'Hết hạn' };
   const fmt = (d) => (d ? new Date(d).toLocaleString('vi-VN') : '');
-  const header = ['Mã', 'Ưu đãi', 'Trạng thái', 'Ngày đăng ký', 'Hết hạn', 'Ngày dùng', 'Ghi chú khi dùng', ...keys.map(labelOf)];
+  const header = ['Mã', 'Ưu đãi', 'Giảm (%)', 'Trạng thái', 'Ngày đăng ký', 'Hết hạn', 'Ngày dùng', 'Ghi chú khi dùng', ...keys.map(labelOf)];
   const lines = [header.map(esc).join(',')];
   for (const r of rows) {
     lines.push([
-      r.code, r.discount, STATUS[r.status], fmt(r.createdAt), fmt(r.expiresAt), fmt(r.usedAt), r.usedNote,
+      r.code, r.discount, r.discountPercent ?? '', STATUS[r.status], fmt(r.createdAt), fmt(r.expiresAt), fmt(r.usedAt), r.usedNote,
       ...keys.map((k) => {
         const v = r.data[k];
         if (typeof v === 'boolean') return v ? 'Có' : 'Không';
@@ -449,10 +465,13 @@ app.put('/api/admin/settings', requireAdmin, h(async (req, res) => {
   };
 
   const prefix = str(body.discount?.prefix, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const percent = Math.round(Number(String(body.discount?.percent ?? '').replace(',', '.')) * 100) / 100;
+  if (!(percent > 0 && percent <= 100)) return res.status(400).json({ error: 'Mức giảm phải từ 0,01% đến 100%' });
   const discount = {
+    percent,
     prefix,
     codeLength: Math.min(Math.max(parseInt(body.discount?.codeLength, 10) || 6, 4), 12),
-    label: str(body.discount?.label, 100) || 'Ưu đãi',
+    label: str(body.discount?.label, 100) || `Giảm ${fmtPercent(percent)}%`,
     validDays: Math.max(parseInt(body.discount?.validDays, 10) || 0, 0),
     uniqueField: str(body.discount?.uniqueField, 40),
   };
