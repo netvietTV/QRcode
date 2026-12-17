@@ -401,6 +401,38 @@ function drawCourseReport() {
 $('filter').oninput = drawTable;
 $('status-filter').onchange = drawTable;
 
+// Đổi trạng thái ngay trong danh sách: Còn hiệu lực <-> Đã dùng
+function statusControl(r) {
+  if (r.status === 'expired') return el('span', { class: 'status expired', text: STATUS.expired });
+  const sel = el('select', { class: 'status status-sel ' + r.status, 'aria-label': 'Trạng thái mã ' + r.code, onchange: async () => {
+    const to = sel.value;
+    sel.value = r.status;
+    if (to === r.status) return;
+    try {
+      if (to === 'used') {
+        if (coursesCache.length) { // cần chọn khóa học + học phí: mở màn kiểm tra mã
+          openTab('check'); $('q').value = r.code; $('check-form').requestSubmit();
+          toast('Chọn khóa học rồi bấm Xác nhận đã dùng');
+          return;
+        }
+        if (!confirm(`Đánh dấu mã ${r.code} là ĐÃ DÙNG?`)) return;
+        await api('/api/admin/redeem', { method: 'POST', body: { code: r.code } });
+        toast('Đã đánh dấu mã đã dùng');
+      } else {
+        if (!confirm(`Đánh dấu mã ${r.code} là CHƯA dùng? Khóa học và số tiền đã ghi sẽ bị xóa.`)) return;
+        await api('/api/admin/unredeem', { method: 'POST', body: { code: r.code } });
+        toast('Đã chuyển về còn hiệu lực');
+      }
+      loadList();
+    } catch (ex) { alert(ex.message); }
+  } }, [
+    el('option', { value: 'valid', text: STATUS.valid }),
+    el('option', { value: 'used', text: STATUS.used }),
+  ]);
+  sel.value = r.status;
+  return sel;
+}
+
 function drawTable() {
   if (!listData) return;
   const q = $('filter').value.trim().toLowerCase();
@@ -414,7 +446,7 @@ function drawTable() {
     ...cols.map((c) => el('th', { text: c.label })), el('th', { text: 'Ngày đăng ký' }), el('th')]);
   const body = rows.map((r) => el('tr', {}, [
     el('td', { class: 'mono', text: r.code }),
-    el('td', {}, el('span', { class: 'status ' + r.status, text: STATUS[r.status] })),
+    el('td', {}, statusControl(r)),
     el('td', {}, el('span', { class: 'pct-chip', text: discText(r) })),
     el('td', { text: r.usedCourse ? r.usedCourse + (r.usedDiscount ? ` (−${fmtMoney(r.usedDiscount)})` : '') : '—' }),
     ...cols.map((c) => {
@@ -446,7 +478,7 @@ function drawTable() {
         el('b', { class: 'kcard-code', text: r.code }),
         el('span', { class: 'pct-chip', text: discText(r) }),
         el('span', { class: 'kcard-grow' }),
-        el('span', { class: 'status ' + r.status, text: STATUS[r.status] }),
+        statusControl(r),
       ]),
       el('div', { class: 'kcard-name', text: v(nameKey) || '—' }),
       phoneKey && v(phoneKey) ? el('a', { class: 'kcard-phone', href: 'tel:' + v(phoneKey), text: v(phoneKey) }) : null,
