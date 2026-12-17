@@ -53,7 +53,8 @@
       <p class="muted" id="expires" style="margin:0 0 12px"></p>
       <p class="pre" id="success-msg" style="margin:0"></p>
       <div class="success-actions">
-        <button type="button" id="copy-btn" class="btn">Sao chép mã</button>
+        <button type="button" id="save-btn" class="btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span>Tải ảnh mã về máy</span></button>
+        <button type="button" id="copy-btn" class="btn secondary">Sao chép mã</button>
         <a class="btn secondary" href="https://v-hub.vn/" target="_blank" rel="noopener">Tìm hiểu về V-HUB</a>
       </div>
     </section>
@@ -172,10 +173,160 @@ function showSuccess(out) {
   $('expires').textContent = out.expiresAt
     ? 'Hạn dùng đến: ' + new Date(out.expiresAt).toLocaleDateString('vi-VN') : '';
   $('success-msg').textContent = out.message || '';
+  $('save-btn').onclick = () => saveVoucher(out);
   $('copy-btn').onclick = async () => {
     try { await navigator.clipboard.writeText(out.code); $('copy-btn').textContent = 'Đã sao chép ✓'; } catch {}
   };
   window.scrollTo(0, 0);
+}
+
+// ---------- Tải ảnh voucher (vẽ bằng canvas, không cần server) ----------
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function tricolor(ctx, x, y, h) {
+  const colors = ['#df2626', '#00a651', '#0057d9'];
+  const w = h * 0.3, gap = h * 0.18, skew = h * 0.45;
+  colors.forEach((c, i) => {
+    const x0 = x + i * (w + gap);
+    ctx.fillStyle = c; ctx.beginPath();
+    ctx.moveTo(x0 + skew, y); ctx.lineTo(x0 + skew + w, y); ctx.lineTo(x0 + w, y + h); ctx.lineTo(x0, y + h); ctx.closePath(); ctx.fill();
+  });
+  return 3 * w + 2 * gap + skew;
+}
+function wrapLines(ctx, text, maxW) {
+  const lines = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = word; } else line = t;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function loadImage(src) {
+  return new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = src; });
+}
+
+async function buildVoucher(out) {
+  const F = '"Be Vietnam Pro", "Segoe UI", sans-serif';
+  await Promise.all(['400', '700', '800'].map((w) => document.fonts.load(`${w} 40px "Be Vietnam Pro"`, 'Mã giảm giá ĐƯỢC')).concat(document.fonts.ready)).catch(() => {});
+  const logo = await loadImage('/brand/vhub-logo.png').catch(() => null);
+
+  const W = 1080, H = 1350;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.textBaseline = 'alphabetic';
+
+  // Nền
+  ctx.fillStyle = '#f6f7f9'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#0a1a3c'; ctx.fillRect(0, 0, W, 640);
+  let g = ctx.createRadialGradient(W, 0, 0, W, 0, 700); g.addColorStop(0, 'rgba(238,77,45,.45)'); g.addColorStop(1, 'rgba(238,77,45,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, 640);
+  g = ctx.createRadialGradient(0, 640, 0, 0, 640, 600); g.addColorStop(0, 'rgba(0,87,217,.35)'); g.addColorStop(1, 'rgba(0,87,217,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, 640);
+
+  // Logo
+  if (logo) {
+    const lh = 96, lw = logo.width * lh / logo.height;
+    ctx.fillStyle = '#fff'; roundRect(ctx, 80, 72, lw + 48, lh + 32, 24); ctx.fill();
+    ctx.drawImage(logo, 104, 88, lw, lh);
+  }
+
+  // Tiêu đề
+  ctx.textAlign = 'left';
+  const tw = tricolor(ctx, 80, 268, 30);
+  ctx.fillStyle = '#ff8a6b'; ctx.font = `700 30px ${F}`;
+  ctx.fillText('CHƯƠNG TRÌNH KOC', 80 + tw + 18, 294);
+  ctx.fillStyle = '#fff'; ctx.font = `800 72px ${F}`;
+  ctx.fillText('Mã giảm giá', 80, 392);
+  ctx.fillText('của bạn', 80, 476);
+
+  // Thẻ trắng
+  const cx = 60, cy = 560, cw = W - 120, ch = 620;
+  ctx.save(); ctx.shadowColor = 'rgba(10,26,60,.16)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 20;
+  ctx.fillStyle = '#fff'; roundRect(ctx, cx, cy, cw, ch, 40); ctx.fill(); ctx.restore();
+
+  // Vé mã
+  const tx = cx + 50, ty = cy + 56, tW = cw - 100, tH = 300;
+  ctx.fillStyle = '#fff1ec'; roundRect(ctx, tx, ty, tW, tH, 28); ctx.fill();
+  ctx.setLineDash([14, 10]); ctx.lineWidth = 4; ctx.strokeStyle = '#ee4d2d'; roundRect(ctx, tx, ty, tW, tH, 28); ctx.stroke();
+  // Khuyết hai bên như vé: xóa nửa hình tròn rồi vẽ viền cong vào trong
+  for (const [nx, start] of [[tx, -Math.PI / 2], [tx + tW, Math.PI / 2]]) {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(nx, ty + tH / 2, 28, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(nx, ty + tH / 2, 26, start, start + Math.PI); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#b8301a'; ctx.font = `700 36px ${F}`;
+  ctx.fillText(String(out.discount || '').toUpperCase(), W / 2, ty + 100);
+  let size = 128; ctx.font = `800 ${size}px ${F}`;
+  while (ctx.measureText(out.code).width > tW - 100 && size > 60) { size -= 4; ctx.font = `800 ${size}px ${F}`; }
+  ctx.fillStyle = '#0a1a3c'; ctx.fillText(out.code, W / 2, ty + 100 + 40 + size * 0.85);
+
+  // Hạn dùng + hướng dẫn
+  let y = ty + tH + 90;
+  if (out.expiresAt) {
+    // "Hạn dùng đến: " chữ thường + ngày in đậm, canh giữa cả cụm
+    const pre = 'Hạn dùng đến: ', d = new Date(out.expiresAt).toLocaleDateString('vi-VN');
+    ctx.textAlign = 'left';
+    ctx.font = `400 36px ${F}`; const a = ctx.measureText(pre).width;
+    ctx.font = `700 36px ${F}`; const b = ctx.measureText(d).width;
+    const x0 = W / 2 - (a + b) / 2;
+    ctx.font = `400 36px ${F}`; ctx.fillStyle = '#5b6474'; ctx.fillText(pre, x0, y);
+    ctx.font = `700 36px ${F}`; ctx.fillStyle = '#0a1a3c'; ctx.fillText(d, x0 + a, y);
+    ctx.textAlign = 'center'; y += 70;
+  } else {
+    ctx.fillStyle = '#0a1a3c'; ctx.font = `700 36px ${F}`;
+    ctx.fillText('Không giới hạn thời gian sử dụng', W / 2, y); y += 70;
+  }
+  ctx.fillStyle = '#5b6474'; ctx.font = `400 32px ${F}`;
+  for (const line of wrapLines(ctx, 'Đưa mã này cho nhân viên khi thanh toán để được áp dụng ưu đãi.', cw - 140)) { ctx.fillText(line, W / 2, y); y += 46; }
+
+  // Chân trang
+  const fy = H - 92;
+  ctx.font = `600 30px ${F}`; ctx.fillStyle = '#0a1a3c';
+  const ft = 'v-hub.vn  ·  Hotline 028 7300 8686';
+  const fw = ctx.measureText(ft).width;
+  const tw2 = tricolor(ctx, W / 2 - (fw + 70) / 2, fy - 26, 30);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#0a1a3c';
+  ctx.fillText(ft, W / 2 - (fw + 70) / 2 + tw2 + 18, fy);
+
+  return new Promise((ok) => c.toBlob(ok, 'image/png'));
+}
+
+async function saveVoucher(out) {
+  const btn = $('save-btn'), label = btn.querySelector('span');
+  btn.disabled = true; label.textContent = 'Đang tạo ảnh…';
+  try {
+    const blob = await buildVoucher(out);
+    const name = `ma-giam-gia-${out.code}.png`;
+    const file = new File([blob], name, { type: 'image/png' });
+    const mobile = matchMedia('(pointer: coarse)').matches;
+    if (mobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+      // Điện thoại: mở bảng chia sẻ -> "Lưu hình ảnh" vào thư viện ảnh
+      try { await navigator.share({ files: [file], title: 'Mã giảm giá ' + out.code }); label.textContent = 'Đã lưu ✓'; }
+      catch (e) { label.textContent = 'Tải ảnh mã về máy'; if (e.name !== 'AbortError') downloadBlob(blob, name); }
+    } else {
+      downloadBlob(blob, name);
+      label.textContent = 'Đã tải về ✓';
+    }
+  } catch {
+    label.textContent = 'Không tạo được ảnh, hãy chụp màn hình';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 init().catch(() => { $('loading').textContent = 'Không tải được form. Vui lòng thử lại.'; });

@@ -78,7 +78,7 @@ const DEFAULT_SETTINGS = {
   campaign: {
     title: 'Đăng ký KOC - Nhận mã giảm giá',
     description: 'Điền thông tin bên dưới để tham gia chương trình KOC và nhận ngay mã giảm giá.',
-    successMessage: 'Cảm ơn bạn đã đăng ký! Đưa mã này cho nhân viên khi thanh toán. Hãy chụp màn hình lại để không bị mất mã.',
+    successMessage: 'Cảm ơn bạn đã đăng ký! Đưa mã này cho nhân viên khi thanh toán. Bấm "Tải ảnh mã về máy" để lưu lại, tránh bị mất mã.',
     active: true,
   },
   discount: {
