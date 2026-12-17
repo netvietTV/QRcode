@@ -98,7 +98,7 @@
 
       <div class="card">
         <h2>Các trường trong form</h2>
-        <p class="muted">Kéo thứ tự bằng nút ↑ ↓. Danh sách chọn: mỗi lựa chọn một dòng. Xóa trường không xóa dữ liệu đã thu (vẫn có trong file Excel).</p>
+        <p class="muted">Đổi thứ tự bằng nút ↑ ↓. Ô bên phải là giao diện khách sẽ thấy. Xóa trường không xóa dữ liệu đã thu (vẫn có trong file Excel).</p>
         <div id="fields"></div>
         <button class="btn small secondary" id="add-field">+ Thêm trường</button>
       </div>
@@ -126,8 +126,15 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const STATUS = { valid: 'Còn hiệu lực', used: 'Đã dùng', expired: 'Hết hạn' };
-const TYPE_LABEL = { text: 'Chữ', tel: 'Số điện thoại', email: 'Email', number: 'Số', url: 'Link', select: 'Danh sách chọn',
-  textarea: 'Đoạn văn', checkbox: 'Ô tích (đồng ý)', date: 'Ngày' };
+const TYPE_LABEL = { text: 'Chữ ngắn', textarea: 'Đoạn văn dài', tel: 'Số điện thoại', email: 'Email', url: 'Link', number: 'Số', date: 'Ngày',
+  select: 'Danh sách thả xuống', radio: 'Chọn 1 (nút tròn)', checkboxes: 'Chọn nhiều (ô tích)', checkbox: 'Ô tích đồng ý' };
+const TYPE_GROUPS = [
+  ['Nhập chữ / số', ['text', 'textarea', 'tel', 'email', 'url', 'number', 'date']],
+  ['Lựa chọn', ['select', 'radio', 'checkboxes']],
+  ['Khác', ['checkbox']],
+];
+const CHOICE = ['select', 'radio', 'checkboxes'];
+const TYPE_ICON = { text: 'Aa', textarea: '¶', tel: '☎', email: '@', url: '🔗', number: '#', date: '📅', select: '▾', radio: '◉', checkboxes: '☑', checkbox: '✓' };
 const fmt = (d) => (d ? new Date(d).toLocaleString('vi-VN') : '—');
 let fieldsCache = [];
 
@@ -200,7 +207,7 @@ async function loadFieldsCache() {
   try { fieldsCache = (await api('/api/admin/settings')).settings.fields; } catch {}
 }
 const labelOf = (k) => (fieldsCache.find((f) => f.key === k) || {}).label || k;
-const showVal = (v) => (typeof v === 'boolean' ? (v ? 'Có' : 'Không') : (v || '—'));
+const showVal = (v) => (typeof v === 'boolean' ? (v ? 'Có' : 'Không') : Array.isArray(v) ? (v.length ? v.join(', ') : '—') : (v || '—'));
 
 // ---------- Check ----------
 $('check-form').onsubmit = async (e) => {
@@ -341,43 +348,123 @@ function drawUniqueSelect(selected) {
   const sel = $('d-unique');
   const cur = selected ?? sel.value;
   sel.replaceChildren(el('option', { value: '', text: '(Không giới hạn)' }),
-    ...editFields.filter((f) => f.type !== 'checkbox' && f.key).map((f) => el('option', { value: f.key, text: f.label })));
+    ...editFields.filter((f) => !['checkbox', 'checkboxes'].includes(f.type) && f.key).map((f) => el('option', { value: f.key, text: f.label })));
   sel.value = editFields.some((f) => f.key === cur) ? cur : '';
+}
+
+// Xem trước: vẽ trường giống hệt form của khách
+function renderPreview(f, i) {
+  const req = f.required ? el('span', { class: 'req', text: ' *' }) : null;
+  const label = f.label || 'Tên trường';
+  const opts = (f.options || []).filter((o) => o.trim());
+  if (f.type === 'checkbox') {
+    return el('label', { class: 'field checkbox' }, [el('input', { type: 'checkbox' }), el('span', {}, [label, req])]);
+  }
+  if (f.type === 'radio' || f.type === 'checkboxes') {
+    const multi = f.type === 'checkboxes';
+    return el('fieldset', { class: 'field choices' + (multi ? ' multi' : '') }, [
+      el('legend', {}, [label, req, multi ? el('small', { text: ' (chọn nhiều)' }) : null]),
+      el('div', { class: 'choice-list' }, (opts.length ? opts : ['Lựa chọn']).map((o) => el('label', { class: 'choice' }, [
+        el('input', { type: multi ? 'checkbox' : 'radio', name: 'pv_' + i }), el('span', { text: o }),
+      ]))),
+    ]);
+  }
+  let input;
+  if (f.type === 'select') {
+    input = el('select', {}, [el('option', { text: '-- Chọn --' }), ...opts.map((o) => el('option', { text: o }))]);
+  } else if (f.type === 'textarea') {
+    input = el('textarea', { rows: 3, placeholder: f.placeholder || '' });
+  } else {
+    input = el('input', { type: f.type === 'url' ? 'text' : f.type, placeholder: f.placeholder || '' });
+  }
+  return el('div', { class: 'field' }, [el('label', {}, [label, req]), input]);
 }
 
 function drawFields(uniqueSelected) {
   const box = $('fields');
   box.replaceChildren(...editFields.map((f, i) => {
-    const typeSel = el('select', { onchange: (e) => { f.type = e.target.value; drawFields(); } },
-      fieldTypes.map((t) => el('option', { value: t, text: TYPE_LABEL[t] || t })));
+    const preview = el('div', { class: 'fc-preview-body' });
+    const refresh = () => preview.replaceChildren(renderPreview(f, i));
+    refresh();
+
+    // Kiểu trường, chia nhóm
+    const typeSel = el('select', { 'aria-label': 'Kiểu trường', onchange: (e) => {
+      f.type = e.target.value;
+      if (CHOICE.includes(f.type) && !(f.options || []).some((o) => o.trim())) f.options = ['Lựa chọn 1', 'Lựa chọn 2'];
+      drawFields();
+    } }, TYPE_GROUPS.map(([g, types]) => el('optgroup', { label: g },
+      types.filter((t) => fieldTypes.includes(t)).map((t) => el('option', { value: t, text: TYPE_LABEL[t] })))));
     typeSel.value = f.type;
-    const row = el('div', { class: 'field-row' }, [
-      el('div', { class: 'fr-top' }, [
-        el('div', { class: 'fr-main' }, [
-          el('input', { type: 'text', value: f.label, placeholder: 'Tên trường (VD: Link TikTok)', 'aria-label': 'Tên trường', oninput: (e) => { f.label = e.target.value; } }),
-          typeSel,
-        ]),
-        el('div', { class: 'fr-ctrl' }, [
-          el('label', { class: 'inline' }, [el('input', { type: 'checkbox', checked: f.required, onchange: (e) => { f.required = e.target.checked; } }), 'Bắt buộc']),
-          el('span', { class: 'fr-spacer' }),
-          el('button', { class: 'btn small secondary icon', text: '↑', title: 'Lên', 'aria-label': 'Chuyển lên', disabled: i === 0, onclick: () => move(i, -1) }),
-          el('button', { class: 'btn small secondary icon', text: '↓', title: 'Xuống', 'aria-label': 'Chuyển xuống', disabled: i === editFields.length - 1, onclick: () => move(i, 1) }),
-          el('button', { class: 'btn small danger', text: 'Xóa', onclick: () => {
-            if (confirm(`Xóa trường "${f.label}" khỏi form?`)) { editFields.splice(i, 1); drawFields(); }
-          } }),
-        ]),
+
+    // Phần chỉnh riêng theo kiểu
+    let specific;
+    if (CHOICE.includes(f.type)) {
+      const list = el('div', { class: 'opt-list' });
+      const marker = f.type === 'radio' ? 'radio' : f.type === 'checkboxes' ? 'check' : 'num';
+      const drawOpts = (focusIndex) => {
+        f.options = f.options || [];
+        list.replaceChildren(...f.options.map((o, j) => {
+          const inp = el('input', { type: 'text', value: o, placeholder: 'Lựa chọn ' + (j + 1), 'aria-label': 'Lựa chọn ' + (j + 1),
+            oninput: (e) => { f.options[j] = e.target.value; refresh(); },
+            onkeydown: (e) => {
+              if (e.key === 'Enter') { e.preventDefault(); f.options.splice(j + 1, 0, ''); drawOpts(j + 1); refresh(); }
+              if (e.key === 'Backspace' && !e.target.value && f.options.length > 1) { e.preventDefault(); f.options.splice(j, 1); drawOpts(Math.max(0, j - 1)); refresh(); }
+            } });
+          return el('div', { class: 'opt-row' }, [
+            el('span', { class: 'opt-mark ' + marker, text: marker === 'num' ? String(j + 1) : '' }),
+            inp,
+            el('button', { type: 'button', class: 'opt-del', title: 'Xóa lựa chọn', 'aria-label': 'Xóa lựa chọn', disabled: f.options.length <= 1, text: '✕',
+              onclick: () => { f.options.splice(j, 1); drawOpts(); refresh(); } }),
+          ]);
+        }));
+        if (focusIndex != null) list.children[focusIndex]?.querySelector('input').focus();
+      };
+      drawOpts();
+      specific = el('div', { class: 'fc-block' }, [
+        el('div', { class: 'fc-label', text: 'Các lựa chọn' }),
+        list,
+        el('button', { type: 'button', class: 'opt-add', text: '+ Thêm lựa chọn', onclick: () => { f.options.push(''); drawOpts(f.options.length - 1); refresh(); } }),
+        el('div', { class: 'fc-tip', text: 'Mẹo: nhấn Enter để thêm dòng mới, xóa hết chữ rồi nhấn Backspace để bỏ dòng.' }),
+      ]);
+    } else if (f.type === 'checkbox') {
+      specific = el('div', { class: 'fc-tip', text: 'Ô tích đơn, thường dùng cho câu đồng ý điều khoản. Bật "Bắt buộc" thì khách phải tích mới gửi được.' });
+    } else {
+      specific = el('div', { class: 'fc-block' }, [
+        el('label', { class: 'fc-label', text: 'Chữ gợi ý trong ô' }),
+        el('input', { type: 'text', value: f.placeholder || '', placeholder: 'VD: Nguyễn Văn A (không bắt buộc)',
+          oninput: (e) => { f.placeholder = e.target.value; refresh(); } }),
+      ]);
+    }
+
+    const labelInput = f.type === 'checkbox'
+      ? el('textarea', { rows: 2, value: f.label, placeholder: 'VD: Tôi đồng ý với điều khoản…', oninput: (e) => { f.label = e.target.value; refresh(); } })
+      : el('input', { type: 'text', value: f.label, placeholder: 'VD: Link TikTok của bạn', oninput: (e) => { f.label = e.target.value; refresh(); } });
+
+    return el('div', { class: 'fcard' }, [
+      el('div', { class: 'fc-head' }, [
+        el('span', { class: 'fc-num', text: String(i + 1) }),
+        el('span', { class: 'fc-type' }, [el('i', { text: TYPE_ICON[f.type] || '•' }), TYPE_LABEL[f.type] || f.type]),
+        el('span', { class: 'fc-key', text: f.key ? f.key : 'mới' }),
+        el('span', { class: 'fc-grow' }),
+        el('button', { type: 'button', class: 'btn small secondary icon', text: '↑', title: 'Lên', 'aria-label': 'Chuyển lên', disabled: i === 0, onclick: () => move(i, -1) }),
+        el('button', { type: 'button', class: 'btn small secondary icon', text: '↓', title: 'Xuống', 'aria-label': 'Chuyển xuống', disabled: i === editFields.length - 1, onclick: () => move(i, 1) }),
+        el('button', { type: 'button', class: 'btn small danger', text: 'Xóa', onclick: () => {
+          if (confirm(`Xóa trường "${f.label || 'mới'}" khỏi form?`)) { editFields.splice(i, 1); drawFields(); }
+        } }),
       ]),
-      f.type !== 'checkbox' && f.type !== 'select'
-        ? el('input', { type: 'text', value: f.placeholder || '', placeholder: 'Chữ gợi ý trong ô (không bắt buộc)', 'aria-label': 'Chữ gợi ý',
-            oninput: (e) => { f.placeholder = e.target.value; } })
-        : null,
-      f.type === 'select'
-        ? el('textarea', { rows: 4, placeholder: 'Mỗi lựa chọn một dòng', value: (f.options || []).join('\n'),
-            oninput: (e) => { f.options = e.target.value.split('\n'); } })
-        : null,
-      f.key ? el('small', { text: 'Mã trường: ' + f.key }) : el('small', { text: 'Trường mới (mã trường tạo khi lưu)' }),
+      el('div', { class: 'fc-body' }, [
+        el('div', { class: 'fc-edit' }, [
+          el('div', { class: 'fc-block' }, [el('label', { class: 'fc-label', text: f.type === 'checkbox' ? 'Nội dung ô tích' : 'Câu hỏi / tên trường' }), labelInput]),
+          el('div', { class: 'fc-block' }, [el('label', { class: 'fc-label', text: 'Kiểu trường' }), typeSel]),
+          specific,
+          el('label', { class: 'switch' }, [
+            el('input', { type: 'checkbox', checked: f.required, onchange: (e) => { f.required = e.target.checked; refresh(); } }),
+            el('span', { class: 'track' }), el('span', { text: 'Bắt buộc' }),
+          ]),
+        ]),
+        el('div', { class: 'fc-preview' }, [el('div', { class: 'fc-preview-title', text: 'Khách sẽ thấy' }), preview]),
+      ]),
     ]);
-    return row;
   }));
   drawUniqueSelect(uniqueSelected);
 }
@@ -400,7 +487,7 @@ $('save').onclick = async () => {
   const body = {
     campaign: { title: $('s-title').value, description: $('s-desc').value, successMessage: $('s-success').value, active: $('s-active').checked },
     discount: { label: $('d-label').value, prefix: $('d-prefix').value, codeLength: $('d-length').value, validDays: $('d-days').value, uniqueField: $('d-unique').value },
-    fields: editFields.map((f) => ({ ...f, options: f.type === 'select' ? (f.options || []).map((o) => o.trim()).filter(Boolean) : undefined })),
+    fields: editFields.map((f) => ({ ...f, options: CHOICE.includes(f.type) ? (f.options || []).map((o) => o.trim()).filter(Boolean) : undefined })),
   };
   try {
     const { settings } = await api('/api/admin/settings', { method: 'PUT', body });

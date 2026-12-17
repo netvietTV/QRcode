@@ -100,6 +100,18 @@ function renderField(f) {
     ]);
   }
 
+  if (f.type === 'radio' || f.type === 'checkboxes') {
+    // Lựa chọn dạng nút: radio = chọn 1, checkboxes = chọn nhiều
+    const multi = f.type === 'checkboxes';
+    return el('fieldset', { class: 'field choices' + (multi ? ' multi' : '') }, [
+      el('legend', {}, [f.label, req, multi ? el('small', { text: ' (chọn nhiều)' }) : null]),
+      el('div', { class: 'choice-list' }, (f.options || []).map((o, i) => el('label', { class: 'choice' }, [
+        el('input', { type: multi ? 'checkbox' : 'radio', name: f.key, value: o, id: `${id}_${i}` }),
+        el('span', { text: o }),
+      ]))),
+    ]);
+  }
+
   let input;
   if (f.type === 'select') {
     input = el('select', { id, name: f.key, required: f.required },
@@ -144,7 +156,9 @@ async function init() {
     const data = {};
     for (const f of fields) {
       const input = form.elements[f.key];
-      data[f.key] = f.type === 'checkbox' ? input.checked : input.value;
+      if (f.type === 'checkbox') data[f.key] = input.checked;
+      else if (f.type === 'checkboxes') data[f.key] = [...form.querySelectorAll(`input[name="${CSS.escape(f.key)}"]:checked`)].map((x) => x.value);
+      else data[f.key] = input ? input.value : '';
     }
     const btn = $('submit');
     btn.disabled = true; btn.textContent = 'Đang gửi…';

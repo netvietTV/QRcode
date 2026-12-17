@@ -106,7 +106,9 @@ const DEFAULT_SETTINGS = {
   ],
 };
 
-const FIELD_TYPES = ['text', 'tel', 'email', 'number', 'url', 'select', 'textarea', 'checkbox', 'date'];
+const FIELD_TYPES = ['text', 'tel', 'email', 'number', 'url', 'select', 'radio', 'checkboxes', 'textarea', 'checkbox', 'date'];
+// Các loại có danh sách lựa chọn: select = thả xuống, radio = chọn 1 (nút), checkboxes = chọn nhiều
+const CHOICE_TYPES = ['select', 'radio', 'checkboxes'];
 
 async function getSettings() {
   const { rows } = await q('SELECT key, value FROM koc_settings');
@@ -270,9 +272,16 @@ app.post('/api/submit', h(async (req, res) => {
       data[f.key] = v;
       continue;
     }
+    if (f.type === 'checkboxes') {
+      const opts = Array.isArray(f.options) ? f.options : [];
+      const picked = (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(String).filter((o) => opts.includes(o));
+      if (f.required && !picked.length) errors.push(`Vui lòng chọn ít nhất 1: ${f.label}`);
+      data[f.key] = [...new Set(picked)];
+      continue;
+    }
     v = typeof v === 'string' ? v.trim().slice(0, 1000) : (v == null ? '' : String(v).slice(0, 1000));
     if (!v) {
-      if (f.required) errors.push(`Vui lòng nhập: ${f.label}`);
+      if (f.required) errors.push(`${CHOICE_TYPES.includes(f.type) ? 'Vui lòng chọn' : 'Vui lòng nhập'}: ${f.label}`);
       data[f.key] = '';
       continue;
     }
@@ -285,7 +294,7 @@ app.post('/api/submit', h(async (req, res) => {
       errors.push(`${f.label} không hợp lệ`);
     } else if (f.type === 'number' && !/^-?\d+([.,]\d+)?$/.test(v)) {
       errors.push(`${f.label} phải là số`);
-    } else if (f.type === 'select' && Array.isArray(f.options) && f.options.length && !f.options.includes(v)) {
+    } else if (CHOICE_TYPES.includes(f.type) && Array.isArray(f.options) && f.options.length && !f.options.includes(v)) {
       errors.push(`${f.label} không hợp lệ`);
     }
     data[f.key] = v;
@@ -410,7 +419,11 @@ app.get('/api/admin/export.csv', requireAdmin, h(async (req, res) => {
   for (const r of rows) {
     lines.push([
       r.code, r.discount, STATUS[r.status], fmt(r.createdAt), fmt(r.expiresAt), fmt(r.usedAt), r.usedNote,
-      ...keys.map((k) => (typeof r.data[k] === 'boolean' ? (r.data[k] ? 'Có' : 'Không') : r.data[k])),
+      ...keys.map((k) => {
+        const v = r.data[k];
+        if (typeof v === 'boolean') return v ? 'Có' : 'Không';
+        return Array.isArray(v) ? v.join(', ') : v;
+      }),
     ].map(esc).join(','));
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -458,10 +471,10 @@ app.put('/api/admin/settings', requireAdmin, h(async (req, res) => {
     const type = FIELD_TYPES.includes(f.type) ? f.type : 'text';
     const field = { key, label, type, required: !!f.required };
     if (f.placeholder) field.placeholder = str(f.placeholder, 200);
-    if (type === 'select') {
+    if (CHOICE_TYPES.includes(type)) {
       const opts = (Array.isArray(f.options) ? f.options : String(f.options || '').split('\n'))
         .map((o) => str(o, 200)).filter(Boolean);
-      if (!opts.length) return res.status(400).json({ error: `Trường "${label}" là danh sách chọn nhưng chưa có lựa chọn nào` });
+      if (!opts.length) return res.status(400).json({ error: `Trường "${label}" cần ít nhất 1 lựa chọn` });
       field.options = [...new Set(opts)];
     }
     fields.push(field);
