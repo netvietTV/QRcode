@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng ký nhận mã giảm giá</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<meta name="theme-color" content="#0a1a3c">
+</head>
+<body>
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="https://v-hub.vn/" target="_blank" rel="noopener"><img src="/brand/vhub-logo.png" alt="V-HUB" width="107" height="40"></a>
+    <a class="header-hotline" href="tel:02873008686">
+      <span class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
+      <span><small>Hotline</small>028 7300 8686</span>
+    </a>
+  </div>
+</header>
+
+<section class="hero on-dark">
+  <div class="inner">
+    <div class="kicker"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span>Chương trình KOC</div>
+    <h1 id="title">Đăng ký nhận mã giảm giá</h1>
+    <p id="desc" class="pre"></p>
+    <span class="badge" id="discount-label" hidden></span>
+  </div>
+</section>
+
+<main class="form-wrap">
+  <div class="panel">
+    <div id="loading" class="muted center">Đang tải…</div>
+
+    <section id="form-view" hidden>
+      <div class="panel-head"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h2>Thông tin đăng ký</h2></div>
+      <form id="form" novalidate></form>
+    </section>
+
+    <section id="closed-view" hidden class="center">
+      <h2>Chương trình đã kết thúc</h2>
+      <p class="muted">Cảm ơn bạn đã quan tâm. Theo dõi V-HUB để cập nhật chương trình mới.</p>
+    </section>
+
+    <section id="success-view" hidden class="center">
+      <div class="check"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <h2 style="font-size:1.4rem;margin-bottom:4px">Đăng ký thành công!</h2>
+      <p class="muted" style="margin:0">Đây là mã giảm giá của bạn</p>
+      <div class="code-ticket">
+        <small id="success-discount"></small>
+        <div class="code" id="code"></div>
+      </div>
+      <p class="muted" id="expires" style="margin:0 0 12px"></p>
+      <p class="pre" id="success-msg" style="margin:0"></p>
+      <div class="success-actions">
+        <button type="button" id="copy-btn" class="btn">Sao chép mã</button>
+        <a class="btn secondary" href="https://v-hub.vn/" target="_blank" rel="noopener">Tìm hiểu về V-HUB</a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span class="logo-chip"><img src="/brand/vhub-logo.png" alt="V-HUB"></span>
+    <strong>Công ty TNHH Truyền thông và Giải trí AK</strong>
+    <ul>
+      <li>Tòa nhà VTV - 232/14 Võ Thị Sáu, Phường Xuân Hòa, TP.HCM</li>
+      <li>Hotline: <a href="tel:02873008686">028 7300 8686</a></li>
+      <li>Email: <a href="mailto:ecomcenter@v-hub.vn">ecomcenter@v-hub.vn</a></li>
+      <li>Thứ 2 – Thứ 7, 08:30 – 18:00</li>
+    </ul>
+    <div class="copy"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span>© 2026 V-HUB. Bảo lưu mọi quyền.</div>
+  </div>
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SUBMIT_HTML = 'Nhận mã giảm giá <span class="arrow" aria-hidden="true">→</span>';
+
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k === 'text') e.textContent = v; else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of [].concat(children)) if (c) e.append(c);
+  return e;
+}
+
+function renderField(f) {
+  const id = 'f_' + f.key;
+  const req = f.required ? el('span', { class: 'req', text: ' *' }) : null;
+
+  if (f.type === 'checkbox') {
+    return el('label', { class: 'field checkbox' }, [
+      el('input', { type: 'checkbox', id, name: f.key, required: f.required }),
+      el('span', {}, [f.label, req]),
+    ]);
+  }
+
+  let input;
+  if (f.type === 'select') {
+    input = el('select', { id, name: f.key, required: f.required },
+      [el('option', { value: '', text: '-- Chọn --' }), ...(f.options || []).map((o) => el('option', { value: o, text: o }))]);
+  } else if (f.type === 'textarea') {
+    input = el('textarea', { id, name: f.key, rows: 3, required: f.required, placeholder: f.placeholder || '' });
+  } else {
+    const attrs = { id, name: f.key, type: f.type, required: f.required, placeholder: f.placeholder || '' };
+    if (f.type === 'tel') { attrs.inputmode = 'tel'; attrs.autocomplete = 'tel'; }
+    if (f.type === 'email') attrs.autocomplete = 'email';
+    if (f.key === 'full_name') attrs.autocomplete = 'name';
+    if (f.type === 'url') { attrs.type = 'text'; attrs.inputmode = 'url'; }
+    input = el('input', attrs);
+  }
+  return el('div', { class: 'field' }, [el('label', { for: id }, [f.label, req]), input]);
+}
+
+async function init() {
+  const res = await fetch('/api/form');
+  const { campaign, fields, discountLabel } = await res.json();
+  $('loading').hidden = true;
+  document.title = campaign.title;
+  if (!campaign.active) { $('closed-view').hidden = false; return; }
+
+  $('title').textContent = campaign.title;
+  $('desc').textContent = campaign.description || '';
+  if (discountLabel) {
+    $('discount-label').replaceChildren('Ưu đãi: ', el('b', { text: discountLabel }));
+    $('discount-label').hidden = false;
+  }
+
+  const form = $('form');
+  fields.forEach((f) => form.append(renderField(f)));
+  form.append(el('div', { class: 'error pre', id: 'error', hidden: true }));
+  const sb = el('button', { type: 'submit', class: 'btn', id: 'submit' }); sb.innerHTML = SUBMIT_HTML; form.append(sb);
+  $('form-view').hidden = false;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('error');
+    err.hidden = true;
+    const data = {};
+    for (const f of fields) {
+      const input = form.elements[f.key];
+      data[f.key] = f.type === 'checkbox' ? input.checked : input.value;
+    }
+    const btn = $('submit');
+    btn.disabled = true; btn.textContent = 'Đang gửi…';
+    try {
+      const r = await fetch('/api/submit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      });
+      const out = await r.json();
+      if (!r.ok) throw new Error(out.error || 'Có lỗi xảy ra');
+      showSuccess(out);
+    } catch (ex) {
+      err.textContent = ex.message; err.hidden = false;
+      err.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } finally {
+      btn.disabled = false; btn.innerHTML = SUBMIT_HTML;
+    }
+  });
+}
+
+function showSuccess(out) {
+  $('form-view').hidden = true;
+  $('success-view').hidden = false;
+  $('code').textContent = out.code;
+  $('success-discount').textContent = out.discount;
+  $('expires').textContent = out.expiresAt
+    ? 'Hạn dùng đến: ' + new Date(out.expiresAt).toLocaleDateString('vi-VN') : '';
+  $('success-msg').textContent = out.message || '';
+  $('copy-btn').onclick = async () => {
+    try { await navigator.clipboard.writeText(out.code); $('copy-btn').textContent = 'Đã sao chép ✓'; } catch {}
+  };
+  window.scrollTo(0, 0);
+}
+
+init().catch(() => { $('loading').textContent = 'Không tải được form. Vui lòng thử lại.'; });
+</script>
+</body>
+</html>

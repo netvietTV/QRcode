@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quản lý mã giảm giá KOC</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="admin">
+
+<!-- Login -->
+<div id="login-view" hidden>
+  <header class="site-header"><div class="inner"><span class="brand"><img src="/brand/vhub-logo.png" alt="V-HUB" width="107" height="40"></span></div></header>
+  <main class="login-wrap"><div class="panel">
+    <div class="kicker"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span>Quản lý KOC</div>
+    <h1 style="font-size:1.6rem">Đăng nhập</h1>
+    <p class="muted" style="margin-top:0">Trang dành cho nhân viên V-HUB kiểm tra mã giảm giá.</p>
+    <form id="login-form">
+      <div class="field"><label for="pw">Mật khẩu</label><input type="password" id="pw" autocomplete="current-password" autofocus></div>
+      <div class="error" id="login-error" hidden></div>
+      <button class="btn">Đăng nhập <span class="arrow" aria-hidden="true">→</span></button>
+    </form>
+  </div></main>
+</div>
+
+<!-- App -->
+<div id="app-view" hidden>
+  <header class="site-header"><div class="inner">
+    <span class="brand"><img src="/brand/vhub-logo.png" alt="V-HUB" width="107" height="40"></span>
+    <nav>
+      <button data-tab="check" class="active">Kiểm tra mã</button>
+      <button data-tab="list">Danh sách</button>
+      <button data-tab="settings">Sửa form</button>
+      <button data-tab="qr">Mã QR</button>
+    </nav>
+    <div class="header-actions"><button class="btn small secondary" id="logout">Đăng xuất</button></div>
+  </div></header>
+
+  <main>
+    <!-- Check -->
+    <section data-panel="check">
+      <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Kiểm tra mã giảm giá</h1></div>
+      <div class="card">
+        <form id="check-form" class="row">
+          <input type="search" id="q" placeholder="Nhập mã giảm giá hoặc số điện thoại" autocomplete="off">
+          <button class="btn small" style="min-height:48px">Kiểm tra</button>
+        </form>
+        <div id="check-results"></div>
+      </div>
+    </section>
+
+    <!-- List -->
+    <section data-panel="list" hidden>
+      <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Danh sách KOC đăng ký</h1></div>
+      <div class="stats" id="stats"></div>
+      <div class="card">
+        <div class="row" style="margin-bottom:.75rem">
+          <input type="search" id="filter" placeholder="Lọc theo tên, SĐT, mã, kênh…">
+          <select id="status-filter" style="flex:none;width:auto">
+            <option value="">Tất cả</option>
+            <option value="valid">Còn hiệu lực</option>
+            <option value="used">Đã dùng</option>
+            <option value="expired">Hết hạn</option>
+          </select>
+          <a class="btn small secondary" href="/api/admin/export.csv">Tải Excel (CSV)</a>
+        </div>
+        <div class="table-wrap"><table id="table"></table></div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section data-panel="settings" hidden>
+      <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Sửa form đăng ký</h1></div>
+      <div class="card">
+        <h2>Chương trình</h2>
+        <div class="field"><label>Tiêu đề form</label><input type="text" id="s-title"></div>
+        <div class="field"><label>Mô tả (hiện dưới tiêu đề)</label><textarea id="s-desc" rows="2"></textarea></div>
+        <div class="field"><label>Lời nhắn sau khi nhận mã</label><textarea id="s-success" rows="2"></textarea></div>
+        <label class="inline"><input type="checkbox" id="s-active"> Đang mở nhận đăng ký</label>
+      </div>
+
+      <div class="card">
+        <h2>Mã giảm giá</h2>
+        <div class="grid2">
+          <div class="field"><label>Nội dung ưu đãi</label><input type="text" id="d-label" placeholder="Giảm 10% / Giảm 50.000đ"></div>
+          <div class="field"><label>Tiền tố mã</label><input type="text" id="d-prefix" placeholder="VHUB"></div>
+          <div class="field"><label>Số ký tự ngẫu nhiên</label><input type="number" id="d-length" min="4" max="12"></div>
+          <div class="field"><label>Hạn dùng (ngày, 0 = không hết hạn)</label><input type="number" id="d-days" min="0"></div>
+          <div class="field"><label>Mỗi người chỉ nhận 1 mã theo trường</label><select id="d-unique"></select></div>
+        </div>
+        <p class="muted" style="margin:0">Thay đổi ưu đãi / hạn dùng chỉ áp dụng cho mã tạo sau đó; mã cũ giữ nguyên.</p>
+      </div>
+
+      <div class="card">
+        <h2>Các trường trong form</h2>
+        <p class="muted">Kéo thứ tự bằng nút ↑ ↓. Danh sách chọn: mỗi lựa chọn một dòng. Xóa trường không xóa dữ liệu đã thu (vẫn có trong file Excel).</p>
+        <div id="fields"></div>
+        <button class="btn small secondary" id="add-field">+ Thêm trường</button>
+      </div>
+
+      <div class="row sticky-save">
+        <button class="btn small" id="save">Lưu thay đổi</button>
+        <a class="btn small secondary" href="/" target="_blank">Xem form</a>
+      </div>
+    </section>
+
+    <!-- QR -->
+    <section data-panel="qr" hidden>
+      <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Mã QR dẫn tới form</h1></div>
+      <div class="card qr-box">
+        <img id="qr-img" alt="Mã QR">
+        <p><a id="qr-link" target="_blank"></a></p>
+        <a class="btn small" href="/api/admin/qr.png?download=1">Tải ảnh QR (PNG)</a>
+        <p class="muted" style="margin-top:1rem">QR trỏ tới địa chỉ trong biến <code>PUBLIC_URL</code>. Nếu chưa đặt, QR dùng địa chỉ bạn đang mở trang này,
+          nên hãy đặt <code>PUBLIC_URL</code> là tên miền thật trước khi in.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const STATUS = { valid: 'Còn hiệu lực', used: 'Đã dùng', expired: 'Hết hạn' };
+const TYPE_LABEL = { text: 'Chữ', tel: 'Số điện thoại', email: 'Email', number: 'Số', url: 'Link', select: 'Danh sách chọn',
+  textarea: 'Đoạn văn', checkbox: 'Ô tích (đồng ý)', date: 'Ngày' };
+const fmt = (d) => (d ? new Date(d).toLocaleString('vi-VN') : '—');
+let fieldsCache = [];
+
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked') e.checked = !!v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of [].concat(children)) if (c != null && c !== false) e.append(c);
+  return e;
+}
+
+function toast(msg) {
+  const t = el('div', { class: 'toast', text: msg });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2500);
+}
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, {
+    ...opts,
+    headers: opts.body ? { 'Content-Type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (r.status === 401 && !url.endsWith('/login')) { showLogin(); throw new Error('Chưa đăng nhập'); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error || 'Có lỗi xảy ra');
+  return out;
+}
+
+// ---------- Auth ----------
+function showLogin() { $('app-view').hidden = true; $('login-view').hidden = false; }
+function showApp() { $('login-view').hidden = true; $('app-view').hidden = false; loadFieldsCache(); }
+
+$('login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/admin/login', { method: 'POST', body: { password: $('pw').value } });
+    $('pw').value = ''; $('login-error').hidden = true; showApp();
+  } catch (ex) { $('login-error').textContent = ex.message; $('login-error').hidden = false; }
+};
+$('logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); showLogin(); };
+
+// ---------- Tabs ----------
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => openTab(b.dataset.tab));
+function openTab(tab) {
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('[data-panel]').forEach((p) => p.hidden = p.dataset.panel !== tab);
+  if (tab === 'list') loadList();
+  if (tab === 'settings') loadSettings();
+  if (tab === 'qr') loadQr();
+  if (tab === 'check') $('q').focus();
+}
+
+async function loadFieldsCache() {
+  try { fieldsCache = (await api('/api/admin/settings')).settings.fields; } catch {}
+}
+const labelOf = (k) => (fieldsCache.find((f) => f.key === k) || {}).label || k;
+const showVal = (v) => (typeof v === 'boolean' ? (v ? 'Có' : 'Không') : (v || '—'));
+
+// ---------- Check ----------
+$('check-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  const box = $('check-results');
+  box.replaceChildren();
+  if (!q) return;
+  try {
+    const { results } = await api('/api/admin/lookup?q=' + encodeURIComponent(q));
+    if (!results.length) { box.append(el('div', { class: 'result error', text: 'Không tìm thấy mã hoặc số điện thoại này.' })); return; }
+    results.forEach((r) => box.append(renderResult(r)));
+  } catch (ex) { box.append(el('div', { class: 'result error', text: ex.message })); }
+};
+
+function renderResult(r) {
+  const card = el('div', { class: 'result ' + r.status });
+  const draw = (r) => {
+    card.className = 'result ' + r.status;
+    const dl = el('dl', { class: 'kv' });
+    const add = (k, v) => dl.append(el('dt', { text: k }), el('dd', { text: v }));
+    add('Ưu đãi', r.discount);
+    add('Ngày đăng ký', fmt(r.createdAt));
+    add('Hết hạn', r.expiresAt ? fmt(r.expiresAt) : 'Không hết hạn');
+    if (r.usedAt) add('Đã dùng lúc', fmt(r.usedAt));
+    if (r.usedNote) add('Ghi chú', r.usedNote);
+    for (const [k, v] of Object.entries(r.data)) add(labelOf(k), showVal(v));
+
+    const actions = el('div', { class: 'row' });
+    if (r.status === 'valid') {
+      const note = el('input', { type: 'text', placeholder: 'Ghi chú (số hóa đơn, nhân viên…)' });
+      actions.append(note, el('button', { class: 'btn small', text: 'Xác nhận đã dùng', onclick: async () => {
+        try { const out = await api('/api/admin/redeem', { method: 'POST', body: { code: r.code, note: note.value } });
+          toast('Đã đánh dấu mã đã dùng'); draw(out.result); } catch (ex) { alert(ex.message); }
+      } }));
+    } else if (r.status === 'used') {
+      actions.append(el('button', { class: 'btn small secondary', text: 'Hoàn tác (chưa dùng)', onclick: async () => {
+        if (!confirm('Đánh dấu mã này là CHƯA dùng?')) return;
+        try { const out = await api('/api/admin/unredeem', { method: 'POST', body: { code: r.code } }); draw(out.result); }
+        catch (ex) { alert(ex.message); }
+      } }));
+    }
+    card.replaceChildren(
+      el('div', { class: 'row' }, [el('span', { class: 'big', text: r.code }), el('span', { class: 'status ' + r.status, text: STATUS[r.status] })]),
+      dl, actions,
+    );
+  };
+  draw(r);
+  return card;
+}
+
+// ---------- List ----------
+let listData = null;
+async function loadList() {
+  try { listData = await api('/api/admin/submissions'); } catch { return; }
+  fieldsCache = listData.fields;
+  const s = listData.stats;
+  $('stats').replaceChildren(...[['Tổng đăng ký', s.total], ['Còn hiệu lực', s.valid], ['Đã dùng', s.used], ['Hết hạn', s.expired]]
+    .map(([k, v]) => el('div', { class: 'stat' }, [el('b', { text: v }), el('span', { text: k })])));
+  drawTable();
+}
+$('filter').oninput = drawTable;
+$('status-filter').onchange = drawTable;
+
+function drawTable() {
+  if (!listData) return;
+  const q = $('filter').value.trim().toLowerCase();
+  const st = $('status-filter').value;
+  const cols = listData.fields.filter((f) => f.type !== 'checkbox').slice(0, 6);
+  const rows = listData.results.filter((r) =>
+    (!st || r.status === st) &&
+    (!q || (r.code + ' ' + Object.values(r.data).join(' ')).toLowerCase().includes(q)));
+
+  const head = el('tr', {}, [el('th', { text: 'Mã' }), el('th', { text: 'Trạng thái' }),
+    ...cols.map((c) => el('th', { text: c.label })), el('th', { text: 'Ngày đăng ký' }), el('th')]);
+  const body = rows.map((r) => el('tr', {}, [
+    el('td', { class: 'mono', text: r.code }),
+    el('td', {}, el('span', { class: 'status ' + r.status, text: STATUS[r.status] })),
+    ...cols.map((c) => {
+      const v = r.data[c.key];
+      if (c.type === 'url' && v) {
+        const href = /^https?:\/\//i.test(v) ? v : 'https://' + v;
+        return el('td', {}, el('a', { href, target: '_blank', rel: 'noopener noreferrer', text: 'Mở link' }));
+      }
+      return el('td', { text: showVal(v) });
+    }),
+    el('td', { text: fmt(r.createdAt) }),
+    el('td', {}, el('button', { class: 'btn small danger', text: 'Xóa', onclick: async () => {
+      if (!confirm(`Xóa đăng ký ${r.code}? Không khôi phục được.`)) return;
+      await api('/api/admin/submissions/' + r.id, { method: 'DELETE' }); loadList();
+    } })),
+  ]));
+  $('table').replaceChildren(el('thead', {}, head), el('tbody', {}, body.length ? body : el('tr', {}, el('td', { colspan: cols.length + 4, class: 'muted', text: 'Chưa có dữ liệu' }))));
+}
+
+// ---------- Settings ----------
+let editFields = [];
+let fieldTypes = [];
+async function loadSettings() {
+  const { settings, fieldTypes: types } = await api('/api/admin/settings');
+  fieldTypes = types;
+  const { campaign, discount, fields } = settings;
+  $('s-title').value = campaign.title; $('s-desc').value = campaign.description;
+  $('s-success').value = campaign.successMessage; $('s-active').checked = campaign.active;
+  $('d-label').value = discount.label; $('d-prefix').value = discount.prefix;
+  $('d-length').value = discount.codeLength; $('d-days').value = discount.validDays;
+  editFields = structuredClone(fields);
+  drawFields(discount.uniqueField);
+}
+
+function drawUniqueSelect(selected) {
+  const sel = $('d-unique');
+  const cur = selected ?? sel.value;
+  sel.replaceChildren(el('option', { value: '', text: '(Không giới hạn)' }),
+    ...editFields.filter((f) => f.type !== 'checkbox' && f.key).map((f) => el('option', { value: f.key, text: f.label })));
+  sel.value = editFields.some((f) => f.key === cur) ? cur : '';
+}
+
+function drawFields(uniqueSelected) {
+  const box = $('fields');
+  box.replaceChildren(...editFields.map((f, i) => {
+    const typeSel = el('select', { onchange: (e) => { f.type = e.target.value; drawFields(); } },
+      fieldTypes.map((t) => el('option', { value: t, text: TYPE_LABEL[t] || t })));
+    typeSel.value = f.type;
+    const row = el('div', { class: 'field-row' }, [
+      el('div', { class: 'row' }, [
+        el('input', { type: 'text', value: f.label, placeholder: 'Tên trường (VD: Link TikTok)', oninput: (e) => { f.label = e.target.value; } }),
+        typeSel,
+        el('label', { class: 'inline' }, [el('input', { type: 'checkbox', checked: f.required, onchange: (e) => { f.required = e.target.checked; } }), 'Bắt buộc']),
+        el('button', { class: 'btn small secondary', text: '↑', title: 'Lên', disabled: i === 0, onclick: () => move(i, -1) }),
+        el('button', { class: 'btn small secondary', text: '↓', title: 'Xuống', disabled: i === editFields.length - 1, onclick: () => move(i, 1) }),
+        el('button', { class: 'btn small danger', text: 'Xóa', onclick: () => {
+          if (confirm(`Xóa trường "${f.label}" khỏi form?`)) { editFields.splice(i, 1); drawFields(); }
+        } }),
+      ]),
+      f.type !== 'checkbox' && f.type !== 'select'
+        ? el('input', { type: 'text', value: f.placeholder || '', placeholder: 'Gợi ý trong ô (không bắt buộc)', style: 'margin-top:.5rem',
+            oninput: (e) => { f.placeholder = e.target.value; } })
+        : null,
+      f.type === 'select'
+        ? el('textarea', { rows: 4, placeholder: 'Mỗi lựa chọn một dòng', value: (f.options || []).join('\n'),
+            oninput: (e) => { f.options = e.target.value.split('\n'); } })
+        : null,
+      f.key ? el('small', { text: 'Mã trường: ' + f.key }) : el('small', { text: 'Trường mới (mã trường tạo khi lưu)' }),
+    ]);
+    return row;
+  }));
+  drawUniqueSelect(uniqueSelected);
+}
+
+function move(i, d) {
+  const [f] = editFields.splice(i, 1);
+  editFields.splice(i + d, 0, f);
+  drawFields();
+}
+
+$('add-field').onclick = () => { editFields.push({ key: '', label: '', type: 'text', required: false }); drawFields(); };
+
+$('save').onclick = async () => {
+  const body = {
+    campaign: { title: $('s-title').value, description: $('s-desc').value, successMessage: $('s-success').value, active: $('s-active').checked },
+    discount: { label: $('d-label').value, prefix: $('d-prefix').value, codeLength: $('d-length').value, validDays: $('d-days').value, uniqueField: $('d-unique').value },
+    fields: editFields.map((f) => ({ ...f, options: f.type === 'select' ? (f.options || []).map((o) => o.trim()).filter(Boolean) : undefined })),
+  };
+  try {
+    const { settings } = await api('/api/admin/settings', { method: 'PUT', body });
+    editFields = structuredClone(settings.fields); fieldsCache = settings.fields;
+    drawFields(settings.discount.uniqueField);
+    $('d-prefix').value = settings.discount.prefix;
+    toast('Đã lưu');
+  } catch (ex) { alert(ex.message); }
+};
+
+// ---------- QR ----------
+async function loadQr() {
+  const { publicUrl } = await api('/api/admin/settings');
+  $('qr-img').src = '/api/admin/qr.png?t=' + Date.now();
+  $('qr-link').href = publicUrl; $('qr-link').textContent = publicUrl;
+}
+
+// ---------- Boot ----------
+api('/api/admin/me').then(showApp).catch(showLogin);
+</script>
+</body>
+</html>

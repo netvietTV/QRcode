@@ -1,0 +1,19 @@
+{
+  "name": "vhub-koc-voucher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "QR -> form đăng ký KOC -> tự tạo mã giảm giá, có trang admin để kiểm tra mã",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  }
+}
