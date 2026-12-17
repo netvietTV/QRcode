@@ -266,7 +266,7 @@ async function buildVoucher(out) {
   ctx.fillStyle = '#fff'; roundRect(ctx, cx, cy, cw, ch, 40); ctx.fill(); ctx.restore();
 
   // Vé mã
-  const tx = cx + 50, ty = cy + 56, tW = cw - 100, tH = 300;
+  const tx = cx + 50, ty = cy + 48, tW = cw - 100, tH = 280;
   ctx.fillStyle = '#fff1ec'; roundRect(ctx, tx, ty, tW, tH, 28); ctx.fill();
   ctx.setLineDash([14, 10]); ctx.lineWidth = 4; ctx.strokeStyle = '#ee4d2d'; roundRect(ctx, tx, ty, tW, tH, 28); ctx.stroke();
   // Khuyết hai bên như vé: xóa nửa hình tròn rồi vẽ viền cong vào trong
@@ -277,13 +277,13 @@ async function buildVoucher(out) {
   ctx.setLineDash([]);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#b8301a'; ctx.font = `700 36px ${F}`;
-  ctx.fillText(String(out.discount || '').toUpperCase(), W / 2, ty + 100);
+  ctx.fillText(String(out.discount || '').toUpperCase(), W / 2, ty + 90);
   let size = 128; ctx.font = `800 ${size}px ${F}`;
   while (ctx.measureText(out.code).width > tW - 100 && size > 60) { size -= 4; ctx.font = `800 ${size}px ${F}`; }
-  ctx.fillStyle = '#0a1a3c'; ctx.fillText(out.code, W / 2, ty + 100 + 40 + size * 0.85);
+  ctx.fillStyle = '#0a1a3c'; ctx.fillText(out.code, W / 2, ty + 90 + 30 + size * 0.85);
 
   // Hạn dùng + hướng dẫn
-  let y = ty + tH + 90;
+  let y = ty + tH + 80;
   if (out.expiresAt) {
     // "Hạn dùng đến: " chữ thường + ngày in đậm, canh giữa cả cụm
     const pre = 'Hạn dùng đến: ', d = new Date(out.expiresAt).toLocaleDateString('vi-VN');
@@ -293,13 +293,13 @@ async function buildVoucher(out) {
     const x0 = W / 2 - (a + b) / 2;
     ctx.font = `400 36px ${F}`; ctx.fillStyle = '#5b6474'; ctx.fillText(pre, x0, y);
     ctx.font = `700 36px ${F}`; ctx.fillStyle = '#0a1a3c'; ctx.fillText(d, x0 + a, y);
-    ctx.textAlign = 'center'; y += 70;
+    ctx.textAlign = 'center'; y += 62;
   } else {
     ctx.fillStyle = '#0a1a3c'; ctx.font = `700 36px ${F}`;
-    ctx.fillText('Không giới hạn thời gian sử dụng', W / 2, y); y += 70;
+    ctx.fillText('Không giới hạn thời gian sử dụng', W / 2, y); y += 62;
   }
-  ctx.fillStyle = '#5b6474'; ctx.font = `400 32px ${F}`;
-  for (const line of wrapLines(ctx, 'Đưa mã này cho nhân viên khi thanh toán để được áp dụng ưu đãi.', cw - 140)) { ctx.fillText(line, W / 2, y); y += 46; }
+  ctx.fillStyle = '#5b6474'; ctx.font = `400 30px ${F}`;
+  for (const line of wrapLines(ctx, 'Gửi mã này cho tư vấn viên V-HUB khi đăng ký khóa học. Mỗi mã dùng 1 lần.', cw - 140)) { ctx.fillText(line, W / 2, y); y += 44; }
 
   // Chân trang
   const fy = H - 92;

@@ -60,6 +60,9 @@ async function initDb() {
       data         jsonb NOT NULL,
       discount     text NOT NULL,
       discount_percent numeric(5,2),
+      discount_type text,
+      discount_amount bigint,
+      discount_max bigint,
       created_at   timestamptz NOT NULL DEFAULT now(),
       expires_at   timestamptz,
       used_at      timestamptz,
@@ -75,6 +78,15 @@ async function initDb() {
     UPDATE koc_submissions
        SET discount_percent = replace(substring(discount from '([0-9]+([.,][0-9]+)?)[[:space:]]*%'), ',', '.')::numeric
      WHERE discount_percent IS NULL AND discount ~ '[0-9]+([.,][0-9]+)?[[:space:]]*%';
+    -- Kiểu giảm (percent = theo %, amount = số tiền VNĐ) cũng được chụp lại theo từng mã
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS discount_type text;
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS discount_amount bigint;
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS discount_max bigint;
+    UPDATE koc_submissions SET discount_type = 'percent' WHERE discount_type IS NULL AND discount_percent IS NOT NULL;
+    -- Khi dùng mã: khóa học, học phí, số tiền đã giảm (lưu cố định, đổi giá khóa học sau này không ảnh hưởng)
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS used_course text;
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS used_tuition bigint;
+    ALTER TABLE koc_submissions ADD COLUMN IF NOT EXISTS used_discount bigint;
     ALTER TABLE koc_settings ENABLE ROW LEVEL SECURITY;
     ALTER TABLE koc_submissions ENABLE ROW LEVEL SECURITY;
   `);
@@ -84,13 +96,16 @@ const DEFAULT_SETTINGS = {
   campaign: {
     title: 'Đăng ký KOC - Nhận mã giảm giá',
     description: 'Điền thông tin bên dưới để tham gia chương trình KOC và nhận ngay mã giảm giá.',
-    successMessage: 'Cảm ơn bạn đã đăng ký! Đưa mã này cho nhân viên khi thanh toán. Bấm "Tải ảnh mã về máy" để lưu lại, tránh bị mất mã.',
+    successMessage: 'Cảm ơn bạn đã đăng ký! Gửi mã này cho tư vấn viên V-HUB khi đăng ký khóa học. Bấm "Tải ảnh mã về máy" để lưu lại, tránh bị mất mã.',
     active: true,
   },
   discount: {
     prefix: 'VHUB',
     codeLength: 6,
+    type: 'percent', // 'percent' = giảm theo %, 'amount' = giảm số tiền cố định (VNĐ)
     percent: 10,
+    amount: 0,
+    maxAmount: 0, // giảm tối đa (VNĐ) khi giảm theo %; 0 = không giới hạn
     label: 'Giảm 10%',
     validDays: 7,
     uniqueField: 'phone',
@@ -108,9 +123,11 @@ const DEFAULT_SETTINGS = {
       options: ['Ẩm thực', 'Làm đẹp', 'Thời trang', 'Lifestyle', 'Công nghệ', 'Du lịch', 'Mẹ & bé', 'Khác'] },
     { key: 'city', label: 'Tỉnh / Thành phố', type: 'text', required: false, placeholder: 'TP. Hồ Chí Minh' },
     { key: 'source', label: 'Bạn biết chương trình qua đâu?', type: 'select', required: false,
-      options: ['Tại cửa hàng', 'Facebook', 'TikTok', 'Bạn bè giới thiệu', 'Khác'] },
-    { key: 'consent', label: 'Tôi đồng ý để cửa hàng liên hệ và sử dụng thông tin trên cho chương trình KOC', type: 'checkbox', required: true },
+      options: ['Tại V-HUB', 'Facebook', 'TikTok', 'Bạn bè giới thiệu', 'Khác'] },
+    { key: 'consent', label: 'Tôi đồng ý để V-HUB liên hệ và sử dụng thông tin trên cho chương trình KOC', type: 'checkbox', required: true },
   ],
+  // Danh sách khóa học để nhân viên chọn khi dùng mã (học phí VNĐ, 0 = nhập tay)
+  courses: [],
 };
 
 const FIELD_TYPES = ['text', 'tel', 'email', 'number', 'url', 'select', 'radio', 'checkboxes', 'textarea', 'checkbox', 'date'];
@@ -123,7 +140,25 @@ async function getSettings() {
   for (const r of rows) if (r.value != null) s[r.key] = r.value;
   // Cấu hình cũ chưa có % riêng: lấy từ nội dung ưu đãi (VD "Giảm 10%")
   if (!(Number(s.discount.percent) > 0)) s.discount.percent = parsePercent(s.discount.label);
+  s.discount = { ...DEFAULT_SETTINGS.discount, ...s.discount };
+  if (!Array.isArray(s.courses)) s.courses = [];
   return s;
+}
+
+// "1.500.000" / "1,500,000" / 1500000 -> 1500000 (số nguyên VNĐ, không âm)
+const toVnd = (v) => Math.max(0, Math.round(Number(String(v ?? '').replace(/[^\d]/g, '')) || 0));
+const fmtVnd = (n) => Number(n || 0).toLocaleString('vi-VN') + 'đ';
+const discountLabelOf = (d) => (d.type === 'amount' ? `Giảm ${fmtVnd(d.amount)}` : `Giảm ${fmtPercent(d.percent)}%`);
+
+// Số tiền giảm thực tế cho 1 khoản học phí, theo mức giảm đã lưu cùng mã
+function discountFor(row, tuition) {
+  if (!tuition) return 0;
+  if (row.discount_type === 'amount') return Math.min(Number(row.discount_amount) || 0, tuition);
+  const pct = Number(row.discount_percent) || 0;
+  let off = Math.round(tuition * pct / 100);
+  const max = Number(row.discount_max) || 0;
+  if (max > 0) off = Math.min(off, max);
+  return Math.min(off, tuition);
 }
 
 function parsePercent(text) {
@@ -133,7 +168,7 @@ function parsePercent(text) {
 const fmtPercent = (p) => Number(p).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
 async function saveSettings(s) {
-  for (const key of ['campaign', 'discount', 'fields']) {
+  for (const key of ['campaign', 'discount', 'fields', 'courses']) {
     await q(`INSERT INTO koc_settings (key, value) VALUES ($1, $2)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [key, JSON.stringify(s[key])]);
   }
@@ -183,7 +218,13 @@ function rowToJson(row) {
     code: row.code,
     data: row.data || {},
     discount: row.discount,
+    discountType: row.discount_type || (row.discount_percent != null ? 'percent' : null),
     discountPercent: row.discount_percent != null ? Number(row.discount_percent) : null,
+    discountAmount: row.discount_amount != null ? Number(row.discount_amount) : null,
+    discountMax: row.discount_max != null ? Number(row.discount_max) : null,
+    usedCourse: row.used_course,
+    usedTuition: row.used_tuition != null ? Number(row.used_tuition) : null,
+    usedDiscount: row.used_discount != null ? Number(row.used_discount) : null,
     createdAt: iso(row.created_at),
     expiresAt: iso(row.expires_at),
     usedAt: iso(row.used_at),
@@ -268,7 +309,7 @@ app.use('/api', h(async (req, res, next) => { await ensureDb(); next(); }));
 // ----- Public -----
 app.get('/api/form', h(async (req, res) => {
   const s = await getSettings();
-  res.json({ campaign: s.campaign, fields: s.fields, discountLabel: s.discount.label, discountPercent: s.discount.percent });
+  res.json({ campaign: s.campaign, fields: s.fields, discountLabel: s.discount.label });
 }));
 
 app.post('/api/submit', h(async (req, res) => {
@@ -322,7 +363,7 @@ app.post('/api/submit', h(async (req, res) => {
   const uniqueValue = uniqueKey && data[uniqueKey] ? String(data[uniqueKey]).toLowerCase() : null;
   const duplicate = () => {
     const label = (s.fields.find((f) => f.key === uniqueKey) || {}).label || uniqueKey;
-    return res.status(409).json({ error: `${label} này đã nhận mã rồi. Nếu bạn làm mất mã, vui lòng liên hệ nhân viên cửa hàng.` });
+    return res.status(409).json({ error: `${label} này đã nhận mã rồi. Nếu bạn làm mất mã, vui lòng liên hệ V-HUB.` });
   };
   if (uniqueValue) {
     const { rowCount } = await q('SELECT 1 FROM koc_submissions WHERE unique_value = $1', [uniqueValue]);
@@ -337,10 +378,14 @@ app.post('/api/submit', h(async (req, res) => {
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = randomCode(s.discount.prefix, s.discount.codeLength);
     try {
-      await q(`INSERT INTO koc_submissions (code, unique_value, data, discount, discount_percent, created_at, expires_at, ip)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [code, uniqueValue, JSON.stringify(data), s.discount.label, s.discount.percent, now.toISOString(), expiresAt, req.ip]);
-      return res.json({ code, discount: s.discount.label, discountPercent: s.discount.percent, expiresAt, message: s.campaign.successMessage });
+      const d = s.discount;
+      const isAmount = d.type === 'amount';
+      await q(`INSERT INTO koc_submissions (code, unique_value, data, discount, discount_type, discount_percent, discount_amount, discount_max, created_at, expires_at, ip)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [code, uniqueValue, JSON.stringify(data), d.label, isAmount ? 'amount' : 'percent',
+          isAmount ? null : d.percent, isAmount ? d.amount : null, !isAmount && d.maxAmount > 0 ? d.maxAmount : null,
+          now.toISOString(), expiresAt, req.ip]);
+      return res.json({ code, discount: d.label, expiresAt, message: s.campaign.successMessage });
     } catch (err) {
       if (err.code !== '23505') throw err;
       if (String(err.constraint).includes('unique_value')) return duplicate();
@@ -381,16 +426,24 @@ app.get('/api/admin/lookup', requireAdmin, h(async (req, res) => {
 }));
 
 app.post('/api/admin/redeem', requireAdmin, h(async (req, res) => {
-  const code = normalizeCode((req.body || {}).code);
-  const note = String((req.body || {}).note || '').slice(0, 300);
+  const body = req.body || {};
+  const code = normalizeCode(body.code);
+  const note = String(body.note || '').trim().slice(0, 300);
+  const course = String(body.course || '').trim().slice(0, 200);
+  const tuition = toVnd(body.tuition);
   const { rows: [row] } = await q(`SELECT * FROM koc_submissions WHERE ${BY_CODE}`, [code]);
   if (!row) return res.status(404).json({ error: 'Không tìm thấy mã' });
   const st = statusOf(row);
   if (st === 'used') return res.status(409).json({ error: `Mã đã được dùng lúc ${new Date(row.used_at).toLocaleString('vi-VN')}` });
   if (st === 'expired') return res.status(409).json({ error: 'Mã đã hết hạn' });
+  const { courses } = await getSettings();
+  if (courses.length && !course) return res.status(400).json({ error: 'Vui lòng chọn khóa học áp dụng mã' });
+  const off = discountFor(row, tuition);
   // "used_at IS NULL" trong WHERE: 2 nhân viên bấm cùng lúc thì chỉ 1 người thành công
   const { rows: [updated] } = await q(
-    'UPDATE koc_submissions SET used_at = now(), used_note = $2 WHERE id = $1 AND used_at IS NULL RETURNING *', [row.id, note]);
+    `UPDATE koc_submissions SET used_at = now(), used_note = $2, used_course = $3, used_tuition = $4, used_discount = $5
+      WHERE id = $1 AND used_at IS NULL RETURNING *`,
+    [row.id, note || null, course || null, tuition || null, tuition ? off : null]);
   if (!updated) return res.status(409).json({ error: 'Mã vừa được dùng bởi người khác' });
   res.json({ result: rowToJson(updated) });
 }));
@@ -398,7 +451,8 @@ app.post('/api/admin/redeem', requireAdmin, h(async (req, res) => {
 app.post('/api/admin/unredeem', requireAdmin, h(async (req, res) => {
   const code = normalizeCode((req.body || {}).code);
   const { rows: [row] } = await q(
-    `UPDATE koc_submissions SET used_at = NULL, used_note = NULL WHERE ${BY_CODE} RETURNING *`, [code]);
+    `UPDATE koc_submissions SET used_at = NULL, used_note = NULL, used_course = NULL, used_tuition = NULL, used_discount = NULL
+      WHERE ${BY_CODE} RETURNING *`, [code]);
   if (!row) return res.status(404).json({ error: 'Không tìm thấy mã' });
   res.json({ result: rowToJson(row) });
 }));
@@ -413,7 +467,8 @@ app.get('/api/admin/submissions', requireAdmin, h(async (req, res) => {
   const rows = (await q('SELECT * FROM koc_submissions ORDER BY id DESC')).rows.map(rowToJson);
   const stats = { total: rows.length, valid: 0, used: 0, expired: 0 };
   for (const r of rows) stats[r.status]++;
-  res.json({ stats, results: rows, fields: (await getSettings()).fields });
+  const s = await getSettings();
+  res.json({ stats, results: rows, fields: s.fields, courses: s.courses });
 }));
 
 app.get('/api/admin/export.csv', requireAdmin, h(async (req, res) => {
@@ -430,11 +485,18 @@ app.get('/api/admin/export.csv', requireAdmin, h(async (req, res) => {
   };
   const STATUS = { valid: 'Còn hiệu lực', used: 'Đã dùng', expired: 'Hết hạn' };
   const fmt = (d) => (d ? new Date(d).toLocaleString('vi-VN') : '');
-  const header = ['Mã', 'Ưu đãi', 'Giảm (%)', 'Trạng thái', 'Ngày đăng ký', 'Hết hạn', 'Ngày dùng', 'Ghi chú khi dùng', ...keys.map(labelOf)];
+  const header = ['Mã', 'Ưu đãi', 'Kiểu giảm', 'Mức giảm', 'Giảm tối đa (đ)', 'Trạng thái', 'Ngày đăng ký', 'Hết hạn', 'Ngày dùng',
+    'Khóa học', 'Học phí (đ)', 'Tiền giảm (đ)', 'Học viên trả (đ)', 'Ghi chú khi dùng', ...keys.map(labelOf)];
   const lines = [header.map(esc).join(',')];
   for (const r of rows) {
     lines.push([
-      r.code, r.discount, r.discountPercent ?? '', STATUS[r.status], fmt(r.createdAt), fmt(r.expiresAt), fmt(r.usedAt), r.usedNote,
+      r.code, r.discount,
+      r.discountType === 'amount' ? 'Số tiền' : r.discountType === 'percent' ? 'Phần trăm' : '',
+      r.discountType === 'amount' ? r.discountAmount : r.discountPercent != null ? fmtPercent(r.discountPercent) + '%' : '',
+      r.discountMax ?? '',
+      STATUS[r.status], fmt(r.createdAt), fmt(r.expiresAt), fmt(r.usedAt),
+      r.usedCourse, r.usedTuition ?? '', r.usedDiscount ?? '',
+      r.usedTuition != null ? r.usedTuition - (r.usedDiscount || 0) : '', r.usedNote,
       ...keys.map((k) => {
         const v = r.data[k];
         if (typeof v === 'boolean') return v ? 'Có' : 'Không';
@@ -465,13 +527,20 @@ app.put('/api/admin/settings', requireAdmin, h(async (req, res) => {
   };
 
   const prefix = str(body.discount?.prefix, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const type = body.discount?.type === 'amount' ? 'amount' : 'percent';
   const percent = Math.round(Number(String(body.discount?.percent ?? '').replace(',', '.')) * 100) / 100;
-  if (!(percent > 0 && percent <= 100)) return res.status(400).json({ error: 'Mức giảm phải từ 0,01% đến 100%' });
+  const amount = toVnd(body.discount?.amount);
+  const maxAmount = toVnd(body.discount?.maxAmount);
+  if (type === 'percent' && !(percent > 0 && percent <= 100)) return res.status(400).json({ error: 'Mức giảm phải từ 0,01% đến 100%' });
+  if (type === 'amount' && !(amount >= 1000)) return res.status(400).json({ error: 'Số tiền giảm phải từ 1.000đ trở lên' });
   const discount = {
-    percent,
+    type,
+    percent: type === 'percent' ? percent : (cur.discount.percent || 10),
+    amount: type === 'amount' ? amount : (cur.discount.amount || 0),
+    maxAmount: type === 'percent' ? maxAmount : 0,
     prefix,
     codeLength: Math.min(Math.max(parseInt(body.discount?.codeLength, 10) || 6, 4), 12),
-    label: str(body.discount?.label, 100) || `Giảm ${fmtPercent(percent)}%`,
+    label: str(body.discount?.label, 100) || discountLabelOf({ type, percent, amount }),
     validDays: Math.max(parseInt(body.discount?.validDays, 10) || 0, 0),
     uniqueField: str(body.discount?.uniqueField, 40),
   };
@@ -500,7 +569,17 @@ app.put('/api/admin/settings', requireAdmin, h(async (req, res) => {
   }
   if (discount.uniqueField && !fields.some((f) => f.key === discount.uniqueField)) discount.uniqueField = '';
 
-  await saveSettings({ campaign, discount, fields });
+  // Khóa học: tên + học phí (VNĐ). Bỏ dòng trống, trùng tên.
+  const courses = [];
+  const seenCourse = new Set();
+  for (const c of (Array.isArray(body.courses) ? body.courses : []).slice(0, 200)) {
+    const name = str(c?.name, 200);
+    if (!name || seenCourse.has(name.toLowerCase())) continue;
+    seenCourse.add(name.toLowerCase());
+    courses.push({ name, price: toVnd(c?.price) });
+  }
+
+  await saveSettings({ campaign, discount, fields, courses });
   res.json({ settings: await getSettings() });
 }));
 

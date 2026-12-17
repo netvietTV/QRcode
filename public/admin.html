@@ -57,6 +57,7 @@
     <section data-panel="list" hidden>
       <div class="page-title"><span class="tricolor" aria-hidden="true"><span></span><span></span><span></span></span><h1>Danh sách KOC đăng ký</h1></div>
       <div class="stats" id="stats"></div>
+      <div class="card" id="course-report" hidden></div>
       <div class="card">
         <div class="list-tools">
           <input type="search" id="filter" placeholder="Lọc theo tên, SĐT, mã, kênh…" enterkeyhint="search">
@@ -86,16 +87,33 @@
 
       <div class="card">
         <h2>Mã giảm giá</h2>
+        <div class="field"><label>Kiểu giảm giá</label>
+          <div class="seg" role="radiogroup" aria-label="Kiểu giảm giá">
+            <label><input type="radio" name="d-type" value="percent"><span>Giảm theo %</span></label>
+            <label><input type="radio" name="d-type" value="amount"><span>Giảm số tiền (VNĐ)</span></label>
+          </div>
+        </div>
         <div class="grid2">
-          <div class="field"><label>Mức giảm (%)</label>
+          <div class="field" id="w-percent"><label>Mức giảm (%)</label>
             <div class="input-suffix"><input type="number" id="d-percent" min="0.01" max="100" step="0.5" inputmode="decimal" placeholder="10"><span>%</span></div></div>
+          <div class="field" id="w-max"><label>Giảm tối đa <small class="muted">(trống = không giới hạn)</small></label>
+            <div class="input-suffix"><input type="text" id="d-max" class="money" inputmode="numeric" placeholder="VD: 500.000"><span>đ</span></div></div>
+          <div class="field" id="w-amount" hidden><label>Số tiền giảm</label>
+            <div class="input-suffix"><input type="text" id="d-amount" class="money" inputmode="numeric" placeholder="VD: 500.000"><span>đ</span></div></div>
           <div class="field"><label>Nội dung ưu đãi hiển thị cho khách</label><input type="text" id="d-label" placeholder="Giảm 10%"></div>
           <div class="field"><label>Tiền tố mã</label><input type="text" id="d-prefix" placeholder="VHUB"></div>
           <div class="field"><label>Số ký tự ngẫu nhiên</label><input type="number" id="d-length" min="4" max="12"></div>
           <div class="field"><label>Hạn dùng (ngày, 0 = không hết hạn)</label><input type="number" id="d-days" min="0"></div>
           <div class="field"><label>Mỗi người chỉ nhận 1 mã theo trường</label><select id="d-unique"></select></div>
         </div>
-        <p class="muted" style="margin:0">Mỗi mã lưu lại mức giảm % tại lúc tạo. Đổi % hay hạn dùng chỉ áp dụng cho mã tạo sau đó, mã cũ giữ nguyên.</p>
+        <p class="muted" style="margin:0">Mỗi mã lưu lại kiểu giảm và mức giảm tại lúc tạo. Đổi mức giảm hay hạn dùng chỉ áp dụng cho mã tạo sau đó, mã cũ giữ nguyên.</p>
+      </div>
+
+      <div class="card">
+        <h2>Khóa học</h2>
+        <p class="muted">Nhân viên chọn khóa học khi xác nhận dùng mã, học phí tự điền và hệ thống tự tính tiền giảm. Để trống học phí nếu muốn nhập tay mỗi lần.</p>
+        <div id="courses"></div>
+        <button class="btn small secondary" id="add-course">+ Thêm khóa học</button>
       </div>
 
       <div class="card">
@@ -141,6 +159,29 @@ const fmt = (d) => (d ? new Date(d).toLocaleString('vi-VN') : '—');
 const fmtPct = (p) => Number(String(p).replace(',', '.')).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 const fmtMoney = (n) => Math.round(n).toLocaleString('vi-VN') + 'đ';
 const parseMoney = (s) => Number(String(s).replace(/[^\d]/g, '')) || 0;
+const fmtMoneyInput = (n) => (n ? Number(n).toLocaleString('vi-VN') : '');
+let coursesCache = [];
+
+// Ô nhập tiền: tự thêm dấu chấm phân cách hàng nghìn khi gõ (1500000 -> 1.500.000)
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (!t.classList || !t.classList.contains('money')) return;
+  const fromEnd = t.value.length - (t.selectionStart ?? t.value.length);
+  t.value = fmtMoneyInput(parseMoney(t.value));
+  const pos = Math.max(0, t.value.length - fromEnd);
+  try { t.setSelectionRange(pos, pos); } catch {}
+}, true);
+
+// Mức giảm đã lưu cùng mã: hiển thị và tính tiền
+const discText = (r) => (r.discountType === 'amount' ? fmtMoney(r.discountAmount || 0)
+  : r.discountPercent != null ? fmtPct(r.discountPercent) + '%' : '—');
+function discountFor(r, tuition) {
+  if (!tuition) return 0;
+  if (r.discountType === 'amount') return Math.min(r.discountAmount || 0, tuition);
+  let off = Math.round(tuition * (r.discountPercent || 0) / 100);
+  if (r.discountMax > 0) off = Math.min(off, r.discountMax);
+  return Math.min(off, tuition);
+}
 let fieldsCache = [];
 
 function el(tag, attrs = {}, children = []) {
@@ -209,7 +250,7 @@ function openTab(tab) {
 }
 
 async function loadFieldsCache() {
-  try { fieldsCache = (await api('/api/admin/settings')).settings.fields; } catch {}
+  try { const { settings } = await api('/api/admin/settings'); fieldsCache = settings.fields; coursesCache = settings.courses || []; } catch {}
 }
 const labelOf = (k) => (fieldsCache.find((f) => f.key === k) || {}).label || k;
 const showVal = (v) => (typeof v === 'boolean' ? (v ? 'Có' : 'Không') : Array.isArray(v) ? (v.length ? v.join(', ') : '—') : (v || '—'));
@@ -234,45 +275,76 @@ function renderResult(r) {
     card.className = 'result ' + r.status;
     const dl = el('dl', { class: 'kv' });
     const add = (k, v) => dl.append(el('dt', { text: k }), el('dd', { text: v }));
-    add('Ưu đãi', r.discount + (r.discountPercent != null && !String(r.discount).includes('%') ? ` (${fmtPct(r.discountPercent)}%)` : ''));
+    add('Ưu đãi', r.discount);
     add('Ngày đăng ký', fmt(r.createdAt));
     add('Hết hạn', r.expiresAt ? fmt(r.expiresAt) : 'Không hết hạn');
     if (r.usedAt) add('Đã dùng lúc', fmt(r.usedAt));
+    if (r.usedCourse) add('Khóa học', r.usedCourse);
+    if (r.usedTuition != null) {
+      add('Học phí', fmtMoney(r.usedTuition));
+      add('Đã giảm', '−' + fmtMoney(r.usedDiscount || 0));
+      add('Học viên trả', fmtMoney(r.usedTuition - (r.usedDiscount || 0)));
+    }
     if (r.usedNote) add('Ghi chú', r.usedNote);
     for (const [k, v] of orderedEntries(r.data)) add(labelOf(k), showVal(v));
 
-    // Khung mức giảm: lấy % đã lưu cùng mã (không phải % hiện tại trong cài đặt)
-    const pct = r.discountPercent;
-    let calc = null, billInput = null, calcOut = null;
+    // Khung mức giảm: lấy mức giảm đã lưu cùng mã (không phải cài đặt hiện tại)
     const banner = el('div', { class: 'pct-banner ' + r.status }, [
-      el('span', { class: 'pct-label', text: r.status === 'valid' ? 'Giảm cho khách' : r.status === 'used' ? 'Mã đã dùng · mức giảm' : 'Mã hết hạn · mức giảm' }),
-      el('span', { class: 'pct-value', text: pct != null ? fmtPct(pct) + '%' : r.discount }),
+      el('span', { class: 'pct-label' }, [
+        r.status === 'valid' ? 'Giảm cho học viên' : r.status === 'used' ? 'Mã đã dùng · mức giảm' : 'Mã hết hạn · mức giảm',
+        r.discountType === 'percent' && r.discountMax > 0 ? el('small', { text: 'Tối đa ' + fmtMoney(r.discountMax) }) : null,
+      ]),
+      el('span', { class: 'pct-value', text: r.discountType ? discText(r) : r.discount }),
     ]);
-    if (r.status === 'valid' && pct != null) {
-      calcOut = el('div', { class: 'calc-out', text: 'Nhập tổng hóa đơn để tính số tiền giảm' });
-      billInput = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'Tổng hóa đơn', 'aria-label': 'Tổng hóa đơn', oninput: (e) => {
-        const bill = parseMoney(e.target.value);
-        e.target.value = bill ? bill.toLocaleString('vi-VN') : '';
-        if (!bill) { calcOut.replaceChildren('Nhập tổng hóa đơn để tính số tiền giảm'); return; }
-        const off = Math.round(bill * pct / 100);
+
+    let calc = null, courseSel = null, courseOther = null, tuitionInput = null;
+    if (r.status === 'valid') {
+      const calcOut = el('div', { class: 'calc-out' });
+      const update = () => {
+        const tuition = parseMoney(tuitionInput.value);
+        if (!tuition) { calcOut.replaceChildren('Nhập học phí để tính số tiền giảm'); return; }
+        const off = discountFor(r, tuition);
         calcOut.replaceChildren(
           el('span', {}, ['Được giảm ', el('b', { class: 'calc-off', text: '−' + fmtMoney(off) })]),
-          el('span', {}, ['Khách trả ', el('b', { class: 'calc-pay', text: fmtMoney(bill - off) })]),
+          el('span', {}, ['Học viên trả ', el('b', { class: 'calc-pay', text: fmtMoney(tuition - off) })]),
         );
-      } });
-      calc = el('div', { class: 'calc' }, [el('div', { class: 'input-suffix' }, [billInput, el('span', { text: 'đ' })]), calcOut]);
+      };
+      tuitionInput = el('input', { type: 'text', class: 'money', inputmode: 'numeric', placeholder: 'Học phí', 'aria-label': 'Học phí', oninput: () => setTimeout(update) });
+      const parts = [];
+      if (coursesCache.length) {
+        courseOther = el('input', { type: 'text', placeholder: 'Tên khóa học', 'aria-label': 'Tên khóa học khác', hidden: true });
+        courseSel = el('select', { 'aria-label': 'Khóa học', onchange: () => {
+          const v = courseSel.value;
+          courseOther.hidden = v !== '__other';
+          if (v === '__other') courseOther.focus();
+          const c = coursesCache.find((x) => x.name === v);
+          if (c && c.price) tuitionInput.value = fmtMoneyInput(c.price);
+          update();
+        } }, [
+          el('option', { value: '', text: '— Chọn khóa học —' }),
+          ...coursesCache.map((c) => el('option', { value: c.name, text: c.price ? `${c.name} · ${fmtMoney(c.price)}` : c.name })),
+          el('option', { value: '__other', text: 'Khóa khác (nhập tên)…' }),
+        ]);
+        parts.push(el('div', { class: 'calc-course' }, [courseSel, courseOther]));
+      } else {
+        courseOther = el('input', { type: 'text', placeholder: 'Tên khóa học (không bắt buộc)', 'aria-label': 'Tên khóa học' });
+        parts.push(el('div', { class: 'calc-course' }, [courseOther]));
+      }
+      parts.push(el('div', { class: 'input-suffix' }, [tuitionInput, el('span', { text: 'đ' })]), calcOut);
+      calc = el('div', { class: 'calc' }, parts);
+      update();
     }
 
     const actions = el('div', { class: 'result-actions' });
     if (r.status === 'valid') {
-      const note = el('input', { type: 'text', placeholder: 'Ghi chú: số hóa đơn, nhân viên…', enterkeyhint: 'done' });
+      const note = el('input', { type: 'text', placeholder: 'Ghi chú: mã học viên, tư vấn viên…', enterkeyhint: 'done' });
       actions.append(note, el('button', { class: 'btn', text: 'Xác nhận đã dùng', onclick: async () => {
-        // Lưu kèm số tiền hóa đơn / tiền giảm vào ghi chú (nếu nhân viên đã nhập)
-        const bill = billInput ? parseMoney(billInput.value) : 0;
-        const money = bill ? `HĐ ${fmtMoney(bill)}, giảm ${fmtPct(pct)}% = ${fmtMoney(bill * pct / 100)}` : '';
-        const fullNote = [note.value.trim(), money].filter(Boolean).join(' · ');
-        try { const out = await api('/api/admin/redeem', { method: 'POST', body: { code: r.code, note: fullNote } });
-          toast('Đã đánh dấu mã đã dùng'); draw(out.result); } catch (ex) { alert(ex.message); }
+        const course = courseSel && courseSel.value && courseSel.value !== '__other' ? courseSel.value : (courseOther ? courseOther.value.trim() : '');
+        if (coursesCache.length && !course) { alert('Vui lòng chọn khóa học áp dụng mã'); (courseSel.value === '__other' ? courseOther : courseSel).focus(); return; }
+        try {
+          const out = await api('/api/admin/redeem', { method: 'POST', body: { code: r.code, note: note.value, course, tuition: parseMoney(tuitionInput.value) } });
+          toast('Đã đánh dấu mã đã dùng'); draw(out.result);
+        } catch (ex) { alert(ex.message); }
       } }));
     } else if (r.status === 'used') {
       actions.append(el('button', { class: 'btn secondary', text: 'Hoàn tác (chưa dùng)', onclick: async () => {
@@ -283,7 +355,7 @@ function renderResult(r) {
     }
     card.replaceChildren(
       el('div', { class: 'result-head' }, [el('span', { class: 'big', text: r.code }), el('span', { class: 'status ' + r.status, text: STATUS[r.status] })]),
-      banner, calc, dl, actions,
+      ...[banner, calc, dl, actions].filter(Boolean),
     );
   };
   draw(r);
@@ -294,12 +366,38 @@ function renderResult(r) {
 let listData = null;
 async function loadList() {
   try { listData = await api('/api/admin/submissions'); } catch { return; }
-  fieldsCache = listData.fields;
+  fieldsCache = listData.fields; coursesCache = listData.courses || coursesCache;
   const s = listData.stats;
   $('stats').replaceChildren(...[['Tổng đăng ký', s.total], ['Còn hiệu lực', s.valid], ['Đã dùng', s.used], ['Hết hạn', s.expired]]
     .map(([k, v]) => el('div', { class: 'stat' }, [el('b', { text: v }), el('span', { text: k })])));
+  drawCourseReport();
   drawTable();
 }
+// Thống kê theo khóa học (chỉ tính mã đã dùng)
+function drawCourseReport() {
+  const box = $('course-report');
+  const used = listData.results.filter((r) => r.status === 'used');
+  if (!used.length) { box.hidden = true; return; }
+  const by = new Map();
+  for (const r of used) {
+    const k = r.usedCourse || '(Không ghi khóa học)';
+    const o = by.get(k) || { n: 0, tuition: 0, off: 0 };
+    o.n++; o.tuition += r.usedTuition || 0; o.off += r.usedDiscount || 0;
+    by.set(k, o);
+  }
+  const rows = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
+  const total = rows.reduce((t, [, o]) => ({ n: t.n + o.n, tuition: t.tuition + o.tuition, off: t.off + o.off }), { n: 0, tuition: 0, off: 0 });
+  box.replaceChildren(
+    el('h2', { text: 'Theo khóa học' }),
+    el('div', { class: 'report-wrap report' }, el('table', {}, [
+      el('thead', {}, el('tr', {}, ['Khóa học', 'Số mã đã dùng', 'Tổng học phí', 'Tổng tiền giảm'].map((t) => el('th', { text: t })))),
+      el('tbody', {}, rows.map(([k, o]) => el('tr', {}, [el('td', { text: k }), el('td', { text: o.n }), el('td', { text: fmtMoney(o.tuition) }), el('td', { class: 'neg', text: '−' + fmtMoney(o.off) })]))),
+      el('tfoot', {}, el('tr', {}, [el('td', { text: 'Tổng cộng' }), el('td', { text: total.n }), el('td', { text: fmtMoney(total.tuition) }), el('td', { class: 'neg', text: '−' + fmtMoney(total.off) })])),
+    ])),
+  );
+  box.hidden = false;
+}
+
 $('filter').oninput = drawTable;
 $('status-filter').onchange = drawTable;
 
@@ -310,15 +408,15 @@ function drawTable() {
   const cols = listData.fields.filter((f) => f.type !== 'checkbox').slice(0, 6);
   const rows = listData.results.filter((r) =>
     (!st || r.status === st) &&
-    (!q || (r.code + ' ' + Object.values(r.data).join(' ')).toLowerCase().includes(q)));
+    (!q || (r.code + ' ' + (r.usedCourse || '') + ' ' + Object.values(r.data).join(' ')).toLowerCase().includes(q)));
 
-  const pctText = (r) => (r.discountPercent != null ? fmtPct(r.discountPercent) + '%' : '—');
-  const head = el('tr', {}, [el('th', { text: 'Mã' }), el('th', { text: 'Trạng thái' }), el('th', { text: 'Giảm' }),
+  const head = el('tr', {}, [el('th', { text: 'Mã' }), el('th', { text: 'Trạng thái' }), el('th', { text: 'Giảm' }), el('th', { text: 'Khóa học' }),
     ...cols.map((c) => el('th', { text: c.label })), el('th', { text: 'Ngày đăng ký' }), el('th')]);
   const body = rows.map((r) => el('tr', {}, [
     el('td', { class: 'mono', text: r.code }),
     el('td', {}, el('span', { class: 'status ' + r.status, text: STATUS[r.status] })),
-    el('td', {}, el('span', { class: 'pct-chip', text: pctText(r) })),
+    el('td', {}, el('span', { class: 'pct-chip', text: discText(r) })),
+    el('td', { text: r.usedCourse ? r.usedCourse + (r.usedDiscount ? ` (−${fmtMoney(r.usedDiscount)})` : '') : '—' }),
     ...cols.map((c) => {
       const v = r.data[c.key];
       if (c.type === 'url' && v) {
@@ -333,7 +431,7 @@ function drawTable() {
       await api('/api/admin/submissions/' + r.id, { method: 'DELETE' }); loadList();
     } })),
   ]));
-  $('table').replaceChildren(el('thead', {}, head), el('tbody', {}, body.length ? body : el('tr', {}, el('td', { colspan: cols.length + 5, class: 'muted', text: 'Chưa có dữ liệu' }))));
+  $('table').replaceChildren(el('thead', {}, head), el('tbody', {}, body.length ? body : el('tr', {}, el('td', { colspan: cols.length + 6, class: 'muted', text: 'Chưa có dữ liệu' }))));
 
   // Dạng thẻ cho điện thoại
   const nameKey = (listData.fields.find((f) => f.key === 'full_name') || listData.fields.find((f) => f.type === 'text') || {}).key;
@@ -346,13 +444,14 @@ function drawTable() {
     return el('article', { class: 'kcard' }, [
       el('div', { class: 'kcard-head' }, [
         el('b', { class: 'kcard-code', text: r.code }),
-        el('span', { class: 'pct-chip', text: pctText(r) }),
+        el('span', { class: 'pct-chip', text: discText(r) }),
         el('span', { class: 'kcard-grow' }),
         el('span', { class: 'status ' + r.status, text: STATUS[r.status] }),
       ]),
       el('div', { class: 'kcard-name', text: v(nameKey) || '—' }),
       phoneKey && v(phoneKey) ? el('a', { class: 'kcard-phone', href: 'tel:' + v(phoneKey), text: v(phoneKey) }) : null,
       meta ? el('div', { class: 'kcard-meta', text: meta }) : null,
+      r.usedCourse ? el('div', { class: 'kcard-course' }, ['Đã dùng: ', el('b', { text: r.usedCourse }), r.usedDiscount ? ` · −${fmtMoney(r.usedDiscount)}` : '']) : null,
       el('div', { class: 'kcard-date', text: 'Đăng ký ' + fmt(r.createdAt) }),
       el('div', { class: 'kcard-actions' }, [
         el('button', { class: 'btn small', text: 'Chi tiết', onclick: () => { openTab('check'); $('q').value = r.code; $('check-form').requestSubmit(); } }),
@@ -374,6 +473,11 @@ async function loadSettings() {
   const { settings, fieldTypes: types } = await api('/api/admin/settings');
   fieldTypes = types;
   const { campaign, discount, fields } = settings;
+  editCourses = structuredClone(settings.courses || []); coursesCache = settings.courses || [];
+  drawCourses();
+  document.querySelector(`input[name="d-type"][value="${discount.type === 'amount' ? 'amount' : 'percent'}"]`).checked = true;
+  $('d-amount').value = fmtMoneyInput(discount.amount); $('d-max').value = fmtMoneyInput(discount.maxAmount);
+  showDiscountType();
   $('s-title').value = campaign.title; $('s-desc').value = campaign.description;
   $('s-success').value = campaign.successMessage; $('s-active').checked = campaign.active;
   $('d-percent').value = discount.percent ?? ''; $('d-label').value = discount.label; $('d-prefix').value = discount.prefix;
@@ -513,12 +617,38 @@ function move(i, d) {
   drawFields();
 }
 
-// Nội dung ưu đãi tự đi theo %, trừ khi admin đã tự viết câu khác
-$('d-percent').oninput = () => {
+// ---- Kiểu giảm giá ----
+const discType = () => (document.querySelector('input[name="d-type"]:checked') || {}).value || 'percent';
+function showDiscountType() {
+  const amount = discType() === 'amount';
+  $('w-percent').hidden = amount; $('w-max').hidden = amount; $('w-amount').hidden = !amount;
+}
+// Nội dung ưu đãi tự đi theo mức giảm, trừ khi admin đã tự viết câu khác
+function syncLabel() {
   const lbl = $('d-label').value.trim();
-  const p = $('d-percent').value;
-  if (p && (!lbl || /^Giảm\s+[\d.,]+\s*%$/i.test(lbl))) $('d-label').value = `Giảm ${fmtPct(p)}%`;
-};
+  if (lbl && !/^Giảm\s+[\d.,]+\s*(%|đ)$/i.test(lbl)) return;
+  if (discType() === 'amount') { const a = parseMoney($('d-amount').value); if (a) $('d-label').value = 'Giảm ' + fmtMoney(a); }
+  else if ($('d-percent').value) $('d-label').value = `Giảm ${fmtPct($('d-percent').value)}%`;
+}
+document.querySelectorAll('input[name="d-type"]').forEach((x) => x.onchange = () => { showDiscountType(); syncLabel(); });
+$('d-percent').oninput = syncLabel;
+$('d-amount').addEventListener('input', () => setTimeout(syncLabel));
+
+// ---- Khóa học ----
+let editCourses = [];
+function drawCourses(focusLast) {
+  $('courses').replaceChildren(...(editCourses.length ? editCourses.map((c, i) => el('div', { class: 'course-row' }, [
+    el('input', { type: 'text', value: c.name, placeholder: 'Tên khóa học', 'aria-label': 'Tên khóa học', oninput: (e) => { c.name = e.target.value; } }),
+    el('div', { class: 'input-suffix' }, [
+      el('input', { type: 'text', class: 'money', inputmode: 'numeric', value: fmtMoneyInput(c.price), placeholder: 'Học phí', 'aria-label': 'Học phí',
+        oninput: (e) => setTimeout(() => { c.price = parseMoney(e.target.value); }) }),
+      el('span', { text: 'đ' }),
+    ]),
+    el('button', { type: 'button', class: 'opt-del', text: '✕', title: 'Xóa khóa học', 'aria-label': 'Xóa khóa học', onclick: () => { editCourses.splice(i, 1); drawCourses(); } }),
+  ])) : [el('p', { class: 'muted empty', text: 'Chưa có khóa học nào. Khi để trống, nhân viên tự gõ tên khóa học lúc dùng mã.' })]));
+  if (focusLast) $('courses').lastElementChild.querySelector('input').focus();
+}
+$('add-course').onclick = () => { editCourses.push({ name: '', price: 0 }); drawCourses(true); };
 
 $('add-field').onclick = () => {
   editFields.push({ key: '', label: '', type: 'text', required: false });
@@ -531,12 +661,16 @@ $('add-field').onclick = () => {
 $('save').onclick = async () => {
   const body = {
     campaign: { title: $('s-title').value, description: $('s-desc').value, successMessage: $('s-success').value, active: $('s-active').checked },
-    discount: { percent: $('d-percent').value, label: $('d-label').value, prefix: $('d-prefix').value, codeLength: $('d-length').value, validDays: $('d-days').value, uniqueField: $('d-unique').value },
+    courses: editCourses.map((c) => ({ name: c.name.trim(), price: c.price || 0 })).filter((c) => c.name),
+    discount: { type: discType(), percent: $('d-percent').value, amount: parseMoney($('d-amount').value), maxAmount: parseMoney($('d-max').value),
+      label: $('d-label').value, prefix: $('d-prefix').value, codeLength: $('d-length').value, validDays: $('d-days').value, uniqueField: $('d-unique').value },
     fields: editFields.map((f) => ({ ...f, options: CHOICE.includes(f.type) ? (f.options || []).map((o) => o.trim()).filter(Boolean) : undefined })),
   };
   try {
     const { settings } = await api('/api/admin/settings', { method: 'PUT', body });
     editFields = structuredClone(settings.fields); fieldsCache = settings.fields;
+    editCourses = structuredClone(settings.courses); coursesCache = settings.courses; drawCourses();
+    $('d-label').value = settings.discount.label;
     drawFields(settings.discount.uniqueField);
     $('d-prefix').value = settings.discount.prefix;
     toast('Đã lưu');
